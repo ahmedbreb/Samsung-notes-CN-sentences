@@ -108,20 +108,47 @@
         button.toggle-active { background-color: #ff2e63; border-color: #ff2e63; color: white; }
         button.toggle-active:hover { background-color: #e21b4f; }
 
+        /* Fixed-dimension scrollable display window */
         #display-box, #sentence-box {
+            width: 100%;
+            height: 260px;
+            box-sizing: border-box;
+            overflow-y: auto;
+            overflow-x: hidden;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
             background-color: #1e1e1e;
-            padding: 35px;
+            padding: 24px 20px;
             border-radius: 12px;
-            min-height: 120px;
-            line-height: 2.8;
+            line-height: 2.6;
             font-size: 2rem;
             text-align: center;
             border: 1px solid #2d2d2d;
             box-shadow: 0 4px 15px rgba(0,0,0,0.5);
-            touch-action: manipulation;
+            touch-action: pan-y manipulation;
             -webkit-user-select: none;
             user-select: none;
             -webkit-touch-callout: none;
+        }
+
+        /* Subtle dark scrollbar styling */
+        #display-box::-webkit-scrollbar,
+        #sentence-box::-webkit-scrollbar {
+            width: 6px;
+        }
+        #display-box::-webkit-scrollbar-track,
+        #sentence-box::-webkit-scrollbar-track {
+            background: #181818;
+            border-radius: 6px;
+        }
+        #display-box::-webkit-scrollbar-thumb,
+        #sentence-box::-webkit-scrollbar-thumb {
+            background: #3a3a3a;
+            border-radius: 6px;
+        }
+        #display-box::-webkit-scrollbar-thumb:hover,
+        #sentence-box::-webkit-scrollbar-thumb:hover {
+            background: #555;
         }
         
         #sentence-box {
@@ -134,6 +161,10 @@
 
         .word-token {
             display: inline-block;
+            max-width: 100%;
+            box-sizing: border-box;
+            word-break: break-word;
+            vertical-align: middle;
             cursor: pointer;
             padding: 2px 8px;
             margin: 4px;
@@ -149,7 +180,7 @@
             user-select: none;
             -webkit-tap-highlight-color: transparent;
             -webkit-touch-callout: none;
-            touch-action: manipulation;
+            touch-action: pan-y manipulation;
         }
 
         /* Exact per-character tone colors */
@@ -159,10 +190,10 @@
         .tone-4 { color: #ff4d6d; } /* Red - 4th tone */
         .tone-5 { color: #c0c7d1; } /* Silver - Light / neutral tone */
 
-        .state-chinese { border-bottom-color: #00adb5; font-size: 2rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; padding: 2px 12px; background: #252525; border-bottom-style: solid; }
-        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; padding: 2px 12px; background: #2d2015; border-bottom-style: dashed; }
+        .state-chinese { border-bottom-color: #00adb5; font-size: 2rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.35rem; line-height: 1.45; padding: 4px 12px; background: #252525; border-bottom-style: solid; }
+        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.55rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.15rem; line-height: 1.45; padding: 4px 12px; background: #2d2015; border-bottom-style: dashed; }
 
         .word-token.active-word {
             outline-color: #00adb5;
@@ -229,6 +260,8 @@
         const LONG_PRESS_MS = 450;
         let boxLongPressTimer = null;
         let suppressNextClick = false;
+        let pressStartX = 0;
+        let pressStartY = 0;
 
         const TONE_MARKS = {
             'ā': 1, 'ē': 1, 'ī': 1, 'ō': 1, 'ū': 1, 'ǖ': 1,
@@ -407,6 +440,8 @@
 
             clearBoxLongPressTimer();
             suppressNextClick = false;
+            pressStartX = e.clientX;
+            pressStartY = e.clientY;
 
             boxLongPressTimer = setTimeout(() => {
                 boxLongPressTimer = null;
@@ -426,10 +461,14 @@
 
         displayBox.addEventListener('pointermove', (e) => {
             if (!boxLongPressTimer) return;
-            if (Math.abs(e.movementX) > 12 || Math.abs(e.movementY) > 12) {
+            if (Math.abs(e.clientX - pressStartX) > 10 || Math.abs(e.clientY - pressStartY) > 10) {
                 clearBoxLongPressTimer();
             }
         });
+
+        displayBox.addEventListener('scroll', () => {
+            clearBoxLongPressTimer();
+        }, { passive: true });
 
         displayBox.addEventListener('contextmenu', (e) => {
             if (studyPage.classList.contains('active') && !isViewingFullSentence) {
@@ -462,6 +501,7 @@
             if (isViewingFullSentence) {
                 displayBox.style.display = "none";
                 sentenceBox.style.display = "block";
+                sentenceBox.scrollTop = 0;
                 studyTitle.textContent = "Reference Sentence Context";
                 studyHint.style.opacity = "0";
                 toggleBtn.textContent = "📖 Back to Practice";
@@ -503,7 +543,8 @@
                 return;
             }
 
-            displayBox.innerHTML = ""; 
+            displayBox.innerHTML = "";
+            displayBox.scrollTop = 0;
             activeWordToken = null; 
             suppressNextClick = false;
             clearBoxLongPressTimer();
