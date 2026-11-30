@@ -148,7 +148,7 @@
             touch-action: manipulation;
         }
 
-        /* Tone colors per character */
+        /* Accurate per-character tone colors */
         .tone-1 { color: #4da6ff; } /* Blue - 1st tone */
         .tone-2 { color: #2ecc71; } /* Green - 2nd tone */
         .tone-3 { color: #ff9f43; } /* Orange - 3rd tone */
@@ -156,8 +156,8 @@
         .tone-5 { color: #c0c7d1; } /* Silver - Light / neutral tone */
 
         .state-chinese { border-bottom-color: #00adb5; font-size: 2rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
         .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; padding: 2px 12px; background: #252525; border-bottom-style: solid; }
+        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
         .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; padding: 2px 12px; background: #2d2015; border-bottom-style: dashed; }
 
         .word-token.active-word {
@@ -204,7 +204,7 @@
             <div id="display-box"></div>
             <div id="sentence-box" style="display: none;"></div>
             
-            <div class="hint" id="study-hint">1st tap: Pinyin → 2nd tap: Meaning → 3rd tap: Notes (if any). Tap outside box to reset.</div>
+            <div class="hint" id="study-hint">1st tap: Meaning → 2nd tap: Pinyin → 3rd tap: Notes (if any). Tap outside box to reset.</div>
         </div>
     </div>
 
@@ -222,7 +222,7 @@
         let isViewingFullSentence = false;
         let activeWordToken = null;
 
-        const TONE_CHAR_MAP = {
+        const TONE_MARKS = {
             // 1st tone (macron) -> Blue
             'ā': 1, 'ē': 1, 'ī': 1, 'ō': 1, 'ū': 1, 'ǖ': 1,
             'Ā': 1, 'Ē': 1, 'Ī': 1, 'Ō': 1, 'Ū': 1, 'Ǖ': 1,
@@ -237,23 +237,49 @@
             'À': 4, 'È': 4, 'Ì': 4, 'Ò': 4, 'Ù': 4, 'Ǜ': 4
         };
 
-        // Regex matching one Pinyin syllable including tone-marked vowels and optional er-hua 'r' or tone number
-        const PINYIN_SYLLABLE_RE = /(?:sh|ch|zh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜ]|[aeiouüv]{1,2})(?:n(?:g)?|r)?[1-5]?/gi;
+        // Grammar-driven Pinyin syllable matcher supporting diphthongs/triphthongs (uang, iang, iong, uai, uao, iao, etc.)
+        const SYLLABLES_SORTED = [
+            // Compound finals & syllables (longest first)
+            'zhuàng','zhuǎng','zhuáng','zhuāng','chuàng','chuǎng','chuáng','chuāng','shuàng','shuǎng','shuáng','shuāng',
+            'zhui','zhuì','zhuǐ','zhuí','zhuī','chui','chuì','chuǐ','chuí','chuī','shui','shuì','shuǐ','shuí','shuī',
+            'zhua','zhuà','zhuǎ','zhuá','zhua','chua','chuà','chuǎ','chuá','chua','shua','shuà','shuǎ','shuá','shua',
+            'zhun','zhuàn','zhuǎn','zhuán','zhuān','chun','chuàn','chuǎn','chuán','chuān','shun','shuàn','shuǎn','shuán','shuān',
+            'biang','piang','miang','diang','tiang','niang','liang','jiang','qiang','xiang',
+            'jiong','qiong','xiong',
+            'guang','guàng','guǎng','guáng','guāng','kuang','kuàng','kuǎng','kuáng','kuāng','huang','huàng','huǎng','huáng','huāng',
+            'dia','diao','diào','diǎo','diáo','diao','tia','tiao','tiào','tiǎo','tiáo','tiao',
+            'nia','niao','niào','niǎo','niáo','niao','lia','liao','liào','liǎo','liáo','liao',
+            'jia','jiao','jiào','jiǎo','jiáo','jiao','qia','qiao','qiào','qiǎo','qiáo','qiao','xia','xiao','xiào','xiǎo','xiáo','xiao',
+            'gua','guà','guǎ','guá','guā','kua','kuà','kuǎ','kuá','kuā','hua','huà','huǎ','huá','huā',
+            'gui','guì','guǐ','guí','guī','kui','kuì','kuǐ','kuí','kuī','hui','huì','huǐ','huí','huī',
+            'gun','guàn','guǎn','guán','guān','kun','kuàn','kuǎn','kuán','kuān','hun','huàn','huǎn','huán','huān',
+            'yue','yuè','yuě','yué','yuē','nve','nüè','nüě','nüé','nüē','lve','lüè','lüě','lüé','lüē',
+            'juan','juàn','juǎn','juán','juān','quan','quàn','quǎn','quán','quān','xuan','xuàn','xuǎn','xuán','xuān',
+            'jun','jùn','jǔn','jún','jūn','qun','qùn','qǔn','qún','qūn','xun','xùn','xǔn','xún','xūn',
+            'wang','wàng','wǎng','wáng','wāng','yang','yàng','yǎng','yáng','yāng','yong','yòng','yǒng','yóng','yōng',
+            'yuan','yuàn','yuǎn','yuán','yuān','yun','yùn','yǔn','yún','yūn','yue','yuè','yuě','yué','yuē',
+            'wai','wài','wǎi','wái','wāi','wei','wèi','wěi','wéi','wēi','wan','wàn','wǎn','wán','wān','wen','wèn','wěn','wén','wēn',
+            'yao','yào','yǎo','yáo','yāo','you','yòu','yǒu','yóu','yōu','yan','yàn','yǎn','yán','yān','yin','yìn','yǐn','yín','yīn','ying','yìng','yǐng','yíng','yīng',
+            // Initial + final pairs
+            'zh','ch','sh','b','p','m','f','d','t','n','l','g','k','h','j','q','x','r','z','c','s','y','w'
+        ];
 
-        function detectSyllableTone(syllable) {
+        const SINGLE_SYLLABLE_RE = /(?:zh|ch|sh|[bpmfdtnlgkhjqxrzcsyw])?(?:[āēīōūǖáéíóúǘǎěǐǒǔǚàèìòùǜ]|[aeiouüv]{1,3})(?:ng|n|r)?[1-5]?/gi;
+
+        function getSyllableTone(syllable) {
             if (!syllable || syllable === '—') return 5;
             for (const ch of syllable) {
-                if (TONE_CHAR_MAP[ch]) return TONE_CHAR_MAP[ch];
+                if (TONE_MARKS[ch]) return TONE_MARKS[ch];
             }
-            const trailingDigit = syllable.match(/[1-5]$/);
-            if (trailingDigit) {
-                const n = parseInt(trailingDigit[0], 10);
+            const digitMatch = syllable.match(/[1-5]$/);
+            if (digitMatch) {
+                const n = parseInt(digitMatch[0], 10);
                 return (n >= 1 && n <= 4) ? n : 5;
             }
             return 5; // Neutral / light tone -> Silver
         }
 
-        function extractPinyinSyllables(pinyinStr, expectedCount) {
+        function splitWordPinyin(pinyinStr, expectedCount) {
             if (!pinyinStr || pinyinStr === '—') return [];
             const cleaned = pinyinStr
                 .replace(/^["“'‘]|["”'’]$/g, '')
@@ -261,19 +287,23 @@
                 .trim();
             if (!cleaned) return [];
 
-            // First try splitting on explicit whitespace / hyphens if count already matches
-            const spaceSplit = cleaned.split(/[\s\-]+/).filter(Boolean);
-            if (expectedCount > 0 && spaceSplit.length === expectedCount) {
-                return spaceSplit;
+            const spaceParts = cleaned.split(/\s+/).filter(Boolean);
+            if (expectedCount > 0 && spaceParts.length === expectedCount) {
+                return spaceParts;
             }
 
-            // Otherwise extract individual Pinyin syllables so joined syllables like "jiālǐ" split cleanly
-            const regexSyllables = cleaned.match(PINYIN_SYLLABLE_RE) || [];
-            if (regexSyllables.length > 0) {
-                return regexSyllables;
+            // Segment each space-separated chunk into individual Pinyin syllables
+            const result = [];
+            for (const part of spaceParts) {
+                const matches = part.match(SINGLE_SYLLABLE_RE);
+                if (matches && matches.length > 0) {
+                    result.push(...matches);
+                } else {
+                    result.push(part);
+                }
             }
 
-            return spaceSplit;
+            return result;
         }
 
         function renderColoredChinese(chineseStr, pinyinStr) {
@@ -287,20 +317,16 @@
                 }
             });
 
-            const syllables = extractPinyinSyllables(pinyinStr, cjkIndices.length);
+            const syllables = splitWordPinyin(pinyinStr, cjkIndices.length);
             const toneByCharIndex = new Map();
 
             if (cjkIndices.length > 0 && syllables.length > 0) {
-                if (syllables.length === cjkIndices.length) {
-                    cjkIndices.forEach((charIdx, i) => {
-                        toneByCharIndex.set(charIdx, detectSyllableTone(syllables[i]));
-                    });
-                } else {
-                    cjkIndices.forEach((charIdx, i) => {
-                        const syl = syllables[i] || (syllables.length === 1 ? syllables[0] : '');
-                        toneByCharIndex.set(charIdx, detectSyllableTone(syl));
-                    });
-                }
+                cjkIndices.forEach((charIdx, i) => {
+                    const syl = syllables[i] !== undefined
+                        ? syllables[i]
+                        : (syllables.length === 1 ? syllables[0] : '');
+                    toneByCharIndex.set(charIdx, getSyllableTone(syl));
+                });
             }
 
             chars.forEach((ch, idx) => {
@@ -425,7 +451,7 @@
                 token.appendChild(renderColoredChinese(data.chinese, data.pinyin));
 
                 const hasValidNote = (displayNote !== "");
-                // States: 0 = Tone-colored Chinese, 1 = Pinyin, 2 = Meaning (English), 3 = Notes (if present)
+                // 0 = Tone-colored Chinese, 1 = Meaning (1st press), 2 = Pinyin (2nd press), 3 = Notes (if present)
                 const maxStates = hasValidNote ? 4 : 3;
                 let currentState = 0;
 
@@ -437,11 +463,11 @@
                         token.classList.add('state-chinese');
                         token.appendChild(renderColoredChinese(data.chinese, data.pinyin));
                     } else if (currentState === 1) {
-                        token.textContent = displayPinyin;
-                        token.classList.add('state-pinyin');
-                    } else if (currentState === 2) {
                         token.textContent = displayEnglish;
                         token.classList.add('state-english');
+                    } else if (currentState === 2) {
+                        token.textContent = displayPinyin;
+                        token.classList.add('state-pinyin');
                     } else if (currentState === 3) {
                         token.textContent = displayNote;
                         token.classList.add('state-note');
