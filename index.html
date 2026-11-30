@@ -119,6 +119,9 @@
             border: 1px solid #2d2d2d;
             box-shadow: 0 4px 15px rgba(0,0,0,0.5);
             touch-action: manipulation;
+            -webkit-user-select: none;
+            user-select: none;
+            -webkit-touch-callout: none;
         }
         
         #sentence-box {
@@ -145,6 +148,7 @@
             -ms-user-select: none;
             user-select: none;
             -webkit-tap-highlight-color: transparent;
+            -webkit-touch-callout: none;
             touch-action: manipulation;
         }
 
@@ -156,8 +160,8 @@
         .tone-5 { color: #c0c7d1; } /* Silver - Light / neutral tone */
 
         .state-chinese { border-bottom-color: #00adb5; font-size: 2rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
         .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; padding: 2px 12px; background: #252525; border-bottom-style: solid; }
+        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
         .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; padding: 2px 12px; background: #2d2015; border-bottom-style: dashed; }
 
         .word-token.active-word {
@@ -204,7 +208,7 @@
             <div id="display-box"></div>
             <div id="sentence-box" style="display: none;"></div>
             
-            <div class="hint" id="study-hint">Tap a word: Pinyin → Meaning → Notes (if any). Tap empty box space to cycle, or outside box to reset.</div>
+            <div class="hint" id="study-hint">Tap: English → Pinyin → Notes (if any). Hold on word box to reset to Chinese, or tap outside box to reset.</div>
         </div>
     </div>
 
@@ -221,6 +225,10 @@
 
         let isViewingFullSentence = false;
         let activeWordToken = null;
+
+        const LONG_PRESS_MS = 450;
+        let boxLongPressTimer = null;
+        let suppressNextClick = false;
 
         const TONE_MARKS = {
             'ā': 1, 'ē': 1, 'ī': 1, 'ō': 1, 'ū': 1, 'ǖ': 1,
@@ -260,7 +268,6 @@
             return 5;
         }
 
-        // Splits a glued Pinyin chunk (e.g. "yángguāng", "zhuàngguān", "zhàoyào") into exact syllables
         function splitGluedSyllables(chunk) {
             const chars = Array.from(chunk);
             const syllables = [];
@@ -280,9 +287,7 @@
                     continue;
                 }
 
-                // We have already seen at least one vowel in the current syllable.
                 if (isVowelChar(ch)) {
-                    // Two tone-marked vowels in a row always belong to two separate syllables (e.g. xī'ān -> xī + ān)
                     if (isToneVowelChar(ch) && current.split('').some(isToneVowelChar)) {
                         syllables.push(current);
                         current = ch;
@@ -293,8 +298,6 @@
                     continue;
                 }
 
-                // Current char is a consonant after a vowel:
-                // Check if 'n' or 'ng' is acting as the coda of the current syllable
                 const lower = ch.toLowerCase();
                 const nextLower = next.toLowerCase();
 
@@ -315,7 +318,6 @@
                     continue;
                 }
 
-                // Otherwise this consonant starts the next syllable
                 syllables.push(current);
                 current = ch;
                 seenVowel = false;
@@ -382,13 +384,58 @@
             return frag;
         }
 
+        function clearBoxLongPressTimer() {
+            if (boxLongPressTimer !== null) {
+                clearTimeout(boxLongPressTimer);
+                boxLongPressTimer = null;
+            }
+        }
+
         function resetAllWordsInstant() {
+            clearBoxLongPressTimer();
             const tokens = displayBox.querySelectorAll('.word-token');
             tokens.forEach(token => {
                 token.resetToChinese();
             });
             activeWordToken = null;
         }
+
+        // Long-press on the word window (#display-box) resets back to Chinese without triggering vibration
+        displayBox.addEventListener('pointerdown', (e) => {
+            if (!studyPage.classList.contains('active') || isViewingFullSentence) return;
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+
+            clearBoxLongPressTimer();
+            suppressNextClick = false;
+
+            boxLongPressTimer = setTimeout(() => {
+                boxLongPressTimer = null;
+                suppressNextClick = true;
+                resetAllWordsInstant();
+            }, LONG_PRESS_MS);
+        });
+
+        displayBox.addEventListener('pointerup', () => {
+            clearBoxLongPressTimer();
+        });
+
+        displayBox.addEventListener('pointercancel', () => {
+            clearBoxLongPressTimer();
+            suppressNextClick = false;
+        });
+
+        displayBox.addEventListener('pointermove', (e) => {
+            if (!boxLongPressTimer) return;
+            if (Math.abs(e.movementX) > 12 || Math.abs(e.movementY) > 12) {
+                clearBoxLongPressTimer();
+            }
+        });
+
+        displayBox.addEventListener('contextmenu', (e) => {
+            if (studyPage.classList.contains('active') && !isViewingFullSentence) {
+                e.preventDefault();
+            }
+        });
 
         function clearAllInputs() {
             aiInput.value = '';
@@ -397,6 +444,8 @@
         }
 
         function showInputPage() {
+            clearBoxLongPressTimer();
+            suppressNextClick = false;
             studyPage.classList.remove('active');
             inputPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'none';
@@ -407,6 +456,7 @@
         }
 
         function toggleSentenceView() {
+            clearBoxLongPressTimer();
             isViewingFullSentence = !isViewingFullSentence;
             
             if (isViewingFullSentence) {
@@ -428,11 +478,19 @@
 
         document.addEventListener('click', (e) => {
             if (!studyPage.classList.contains('active') || isViewingFullSentence) return;
+            if (suppressNextClick) {
+                suppressNextClick = false;
+                return;
+            }
             if (e.target.closest('#display-box') || e.target.closest('button')) return;
             resetAllWordsInstant();
         });
 
         displayBox.onclick = (e) => {
+            if (suppressNextClick) {
+                suppressNextClick = false;
+                return;
+            }
             if (activeWordToken && !isViewingFullSentence && e.target === displayBox) {
                 activeWordToken.triggerCycle();
             }
@@ -447,6 +505,8 @@
 
             displayBox.innerHTML = ""; 
             activeWordToken = null; 
+            suppressNextClick = false;
+            clearBoxLongPressTimer();
             
             const fullRefText = sentenceInput.value.trim();
             if (fullRefText) {
@@ -493,7 +553,7 @@
                 token.appendChild(renderColoredChinese(data.chinese, data.pinyin));
 
                 const hasValidNote = (displayNote !== "");
-                // 0 = Tone-colored Chinese, 1 = Pinyin, 2 = Meaning (English), 3 = Notes (if present)
+                // 0 = Tone-colored Chinese, 1 = English translation, 2 = Pinyin, 3 = Notes (if present)
                 const maxStates = hasValidNote ? 4 : 3;
                 let currentState = 0;
 
@@ -505,11 +565,11 @@
                         token.classList.add('state-chinese');
                         token.appendChild(renderColoredChinese(data.chinese, data.pinyin));
                     } else if (currentState === 1) {
-                        token.textContent = displayPinyin;
-                        token.classList.add('state-pinyin');
-                    } else if (currentState === 2) {
                         token.textContent = displayEnglish;
                         token.classList.add('state-english');
+                    } else if (currentState === 2) {
+                        token.textContent = displayPinyin;
+                        token.classList.add('state-pinyin');
                     } else if (currentState === 3) {
                         token.textContent = displayNote;
                         token.classList.add('state-note');
@@ -528,7 +588,12 @@
 
                 token.onclick = (e) => {
                     e.stopPropagation();
-                    e.preventDefault(); 
+                    e.preventDefault();
+
+                    if (suppressNextClick) {
+                        suppressNextClick = false;
+                        return;
+                    }
                     
                     if (activeWordToken === token) {
                         token.triggerCycle();
