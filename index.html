@@ -12,9 +12,12 @@
             color: #e0e0e0;
             padding: 20px;
             margin: 0;
+            min-height: 100vh;
+            box-sizing: border-box;
             display: flex;
             flex-direction: column;
             align-items: center;
+            touch-action: manipulation;
         }
 
         .container {
@@ -78,11 +81,10 @@
             font-size: 1rem;
             font-weight: bold;
             cursor: pointer;
-            transition: background 0.2s, transform 0.1s;
+            transition: background 0.15s ease;
             touch-action: manipulation;
         }
         button:hover { background-color: #008c95; }
-        button:active { transform: scale(0.98); }
 
         .generate-btn { width: 100%; font-size: 1.1rem; padding: 14px; }
 
@@ -141,7 +143,6 @@
             margin: 4px;
             border-radius: 6px;
             font-weight: 500;
-            transition: background-color 0.15s ease, transform 0.1s, border-color 0.2s;
             border-bottom: 2px solid #444;
             outline: 2px solid transparent;
             outline-offset: 2px;
@@ -155,10 +156,10 @@
         }
         
         /* Interactive State Colors */
-        .state-chinese { color: #ffffff; border-bottom-color: #00adb5; }
-        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; }
-        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; padding: 2px 12px; background: #252525; }
-        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; padding: 2px 12px; background: #2d2015; border-style: dashed; }
+        .state-chinese { color: #ffffff; border-bottom-color: #00adb5; font-size: 2rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; padding: 2px 12px; background: #252525; border-bottom-style: solid; }
+        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; padding: 2px 12px; background: #2d2015; border-bottom-style: dashed; }
 
         /* Highlight currently active word selection track state */
         .word-token.active-word {
@@ -167,7 +168,6 @@
         }
 
         .word-token:hover { background-color: #2a2a2a; }
-        .word-token:active { transform: scale(0.95); }
 
         .hint {
             font-size: 0.9rem;
@@ -210,13 +210,15 @@
             <div id="display-box"></div>
             <div id="sentence-box" style="display: none;"></div>
             
-            <div class="hint" id="study-hint">Tap any word to pick it, then tap anywhere inside the dark box to cycle information!</div>
+            <div class="hint" id="study-hint">Tap a word to select, tap inside the box to cycle, or tap outside the box to reset instantly.</div>
         </div>
     </div>
 
     <script>
         const aiInput = document.getElementById('ai-input');
         const sentenceInput = document.getElementById('full-sentence-input');
+        const studyPage = document.getElementById('study-page');
+        const inputPage = document.getElementById('input-page');
         const displayBox = document.getElementById('display-box');
         const sentenceBox = document.getElementById('sentence-box');
         const toggleBtn = document.getElementById('toggle-sentence-btn');
@@ -224,7 +226,15 @@
         const studyHint = document.getElementById('study-hint');
 
         let isViewingFullSentence = false;
-        let activeWordToken = null; 
+        let activeWordToken = null;
+
+        function resetAllWordsInstant() {
+            const tokens = displayBox.querySelectorAll('.word-token');
+            tokens.forEach(token => {
+                token.resetToChinese();
+            });
+            activeWordToken = null;
+        }
 
         function clearAllInputs() {
             aiInput.value = '';
@@ -233,8 +243,8 @@
         }
 
         function showInputPage() {
-            document.getElementById('study-page').classList.remove('active');
-            document.getElementById('input-page').classList.add('active');
+            studyPage.classList.remove('active');
+            inputPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'none';
             isViewingFullSentence = false;
             activeWordToken = null;
@@ -262,7 +272,14 @@
             }
         }
 
-        // Global backdrop tap handler targeting workspace container box
+        // Instant reset when tapping any black/empty area outside #display-box while in practice mode
+        document.addEventListener('click', (e) => {
+            if (!studyPage.classList.contains('active') || isViewingFullSentence) return;
+            if (e.target.closest('#display-box') || e.target.closest('button')) return;
+            resetAllWordsInstant();
+        });
+
+        // Global backdrop tap handler targeting empty space inside #display-box
         displayBox.onclick = (e) => {
             if (activeWordToken && !isViewingFullSentence && e.target === displayBox) {
                 activeWordToken.triggerCycle();
@@ -280,25 +297,22 @@
             activeWordToken = null; 
             
             const fullRefText = sentenceInput.value.trim();
-            if(fullRefText) {
+            if (fullRefText) {
                 sentenceBox.textContent = fullRefText;
                 toggleBtn.style.display = "block";
             } else {
                 toggleBtn.style.display = "none";
             }
 
-            // --- FIXED ROBUST SPLITTER ---
-            // Finds the note's punctuation (like "match.") followed by space, right before the next item begins.
+            // Split continuous single-line blocks at sentence/note punctuation followed by a new pipe entry
             rawText = rawText.replace(/([\.）\?\.!])\s+(?=[^|\n]+?\|)/g, "$1\n");
 
-            // Split into clean lines
             const lines = rawText.split('\n').map(l => l.trim()).filter(l => l !== "");
             const dataSegments = [];
 
             lines.forEach(line => {
                 const parts = line.split('|').map(p => p.trim());
                 
-                // Read up to 4 potential items per split block safely
                 if (parts.length >= 3) {
                     const chinese = parts[0];
                     const pinyin = parts[1];
@@ -321,22 +335,18 @@
                 let displayEnglish = data.english === "—" ? "Not directly translated" : data.english;
                 let displayNote = data.note === "—" ? "" : data.note;
 
-                // Strip any accidental curly quotes provided around translation blocks
                 displayEnglish = displayEnglish.replace(/^["“'‘]|["”'’]$/g, '');
 
                 const token = document.createElement('span');
                 token.className = 'word-token state-chinese';
                 token.textContent = data.chinese;
 
-                // If a note exists (even if it says "Direct match"), allow the 4th state!
                 const hasValidNote = (displayNote !== "");
                 const maxStates = hasValidNote ? 4 : 3;
                 let currentState = 0;
 
-                token.triggerCycle = () => {
-                    currentState = (currentState + 1) % maxStates;
+                function renderState() {
                     token.className = 'word-token' + (token === activeWordToken ? ' active-word' : '');
-
                     if (currentState === 0) {
                         token.textContent = data.chinese;
                         token.classList.add('state-chinese');
@@ -350,6 +360,17 @@
                         token.textContent = displayNote;
                         token.classList.add('state-note');
                     }
+                }
+
+                token.resetToChinese = () => {
+                    currentState = 0;
+                    token.className = 'word-token state-chinese';
+                    token.textContent = data.chinese;
+                };
+
+                token.triggerCycle = () => {
+                    currentState = (currentState + 1) % maxStates;
+                    renderState();
                 };
 
                 token.onclick = (e) => {
@@ -363,7 +384,7 @@
                             activeWordToken.classList.remove('active-word');
                         }
                         activeWordToken = token;
-                        token.classList.add('active-word');
+                        renderState();
                     }
                 };
 
@@ -371,8 +392,8 @@
                 displayBox.appendChild(document.createTextNode(" "));
             });
 
-            document.getElementById('input-page').classList.remove('active');
-            document.getElementById('study-page').classList.add('active');
+            inputPage.classList.remove('active');
+            studyPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'flex';
             sentenceBox.style.display = "none";
             displayBox.style.display = "block";
