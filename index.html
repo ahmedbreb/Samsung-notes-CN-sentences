@@ -108,19 +108,20 @@
         button.toggle-active { background-color: #ff2e63; border-color: #ff2e63; color: white; }
         button.toggle-active:hover { background-color: #e21b4f; }
 
-        /* Fixed-dimension scrollable display window */
+        /* Original spacious dimensions, locked in place once loaded */
         #display-box, #sentence-box {
             width: 100%;
-            height: 260px;
+            min-height: 220px;
+            max-height: 68vh;
             box-sizing: border-box;
             overflow-y: auto;
             overflow-x: hidden;
             overscroll-behavior: contain;
             -webkit-overflow-scrolling: touch;
             background-color: #1e1e1e;
-            padding: 24px 20px;
+            padding: 35px;
             border-radius: 12px;
-            line-height: 2.6;
+            line-height: 2.8;
             font-size: 2rem;
             text-align: center;
             border: 1px solid #2d2d2d;
@@ -191,9 +192,9 @@
         .tone-5 { color: #c0c7d1; } /* Silver - Light / neutral tone */
 
         .state-chinese { border-bottom-color: #00adb5; font-size: 2rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.35rem; line-height: 1.45; padding: 4px 12px; background: #252525; border-bottom-style: solid; }
-        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.55rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.15rem; line-height: 1.45; padding: 4px 12px; background: #2d2015; border-bottom-style: dashed; }
+        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; line-height: 1.45; padding: 4px 12px; background: #252525; border-bottom-style: solid; }
+        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; line-height: 1.45; padding: 4px 12px; background: #2d2015; border-bottom-style: dashed; }
 
         .word-token.active-word {
             outline-color: #00adb5;
@@ -256,6 +257,7 @@
 
         let isViewingFullSentence = false;
         let activeWordToken = null;
+        let lockedBoxHeight = null;
 
         const LONG_PRESS_MS = 450;
         let boxLongPressTimer = null;
@@ -417,6 +419,14 @@
             return frag;
         }
 
+        function lockDisplayBoxSize() {
+            displayBox.style.height = 'auto';
+            const naturalHeight = displayBox.offsetHeight;
+            lockedBoxHeight = naturalHeight + 'px';
+            displayBox.style.height = lockedBoxHeight;
+            sentenceBox.style.height = lockedBoxHeight;
+        }
+
         function clearBoxLongPressTimer() {
             if (boxLongPressTimer !== null) {
                 clearTimeout(boxLongPressTimer);
@@ -433,7 +443,6 @@
             activeWordToken = null;
         }
 
-        // Long-press on the word window (#display-box) resets back to Chinese without triggering vibration
         displayBox.addEventListener('pointerdown', (e) => {
             if (!studyPage.classList.contains('active') || isViewingFullSentence) return;
             if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -476,6 +485,15 @@
             }
         });
 
+        window.addEventListener('resize', () => {
+            if (studyPage.classList.contains('active') && !isViewingFullSentence) {
+                const anyExpanded = Array.from(displayBox.querySelectorAll('.word-token')).some(t => t.isExpanded());
+                if (!anyExpanded) {
+                    lockDisplayBoxSize();
+                }
+            }
+        });
+
         function clearAllInputs() {
             aiInput.value = '';
             sentenceInput.value = '';
@@ -501,6 +519,7 @@
             if (isViewingFullSentence) {
                 displayBox.style.display = "none";
                 sentenceBox.style.display = "block";
+                if (lockedBoxHeight) sentenceBox.style.height = lockedBoxHeight;
                 sentenceBox.scrollTop = 0;
                 studyTitle.textContent = "Reference Sentence Context";
                 studyHint.style.opacity = "0";
@@ -509,6 +528,7 @@
             } else {
                 sentenceBox.style.display = "none";
                 displayBox.style.display = "block";
+                if (lockedBoxHeight) displayBox.style.height = lockedBoxHeight;
                 studyTitle.textContent = "Interactive Sentence View";
                 studyHint.style.opacity = "1";
                 toggleBtn.textContent = "📄 Show Full Sentence";
@@ -617,6 +637,8 @@
                     }
                 }
 
+                token.isExpanded = () => currentState !== 0;
+
                 token.resetToChinese = () => {
                     currentState = 0;
                     renderState();
@@ -657,6 +679,9 @@
             document.getElementById('nav-bar').style.display = 'flex';
             sentenceBox.style.display = "none";
             displayBox.style.display = "block";
+
+            // Capture and lock the full natural height of the Chinese word box so it never resizes on tap
+            lockDisplayBoxSize();
         }
     </script>
 </body>
