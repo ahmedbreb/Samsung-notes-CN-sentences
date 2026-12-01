@@ -54,9 +54,18 @@
         #nav-bar {
             display: none;
             width: 100%;
+            gap: 8px;
+            flex-wrap: wrap;
             justify-content: space-between;
             align-items: center;
-            margin-bottom: 20px;
+            margin-bottom: 14px;
+        }
+
+        .nav-left {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
         }
 
         .btn-group {
@@ -103,12 +112,46 @@
             background-color: #252525;
             border: 1px solid #444;
             font-size: 0.9rem;
+            padding: 10px 14px;
         }
         button.nav-btn:hover { background-color: #333; border-color: #555; }
         button.toggle-active { background-color: #ff2e63; border-color: #ff2e63; color: white; }
         button.toggle-active:hover { background-color: #e21b4f; }
+        button.chunk-active { background-color: #00adb5; border-color: #00adb5; color: #121212; }
 
-        /* Original spacious dimensions, locked in place once loaded */
+        /* Custom Chunk Builder Toolbar */
+        #chunk-toolbar {
+            display: none;
+            background-color: #181818;
+            border: 1px solid #2e2e2e;
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 14px;
+            gap: 8px;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+        }
+        #chunk-toolbar.active {
+            display: flex;
+        }
+        button.chunk-action-btn {
+            padding: 8px 12px;
+            font-size: 0.85rem;
+            border-radius: 6px;
+            background-color: #262626;
+            color: #e0e0e0;
+            border: 1px solid #444;
+        }
+        button.chunk-action-btn:hover { background-color: #333; }
+        button.chunk-confirm-btn {
+            background-color: #00adb5;
+            color: #121212;
+            border-color: #00adb5;
+        }
+        button.chunk-confirm-btn:hover { background-color: #00c4ce; }
+
+        /* Spacious display window with locked dimensions */
         #display-box, #sentence-box {
             width: 100%;
             min-height: 220px;
@@ -132,7 +175,6 @@
             -webkit-touch-callout: none;
         }
 
-        /* Subtle dark scrollbar styling */
         #display-box::-webkit-scrollbar,
         #sentence-box::-webkit-scrollbar {
             width: 6px;
@@ -160,6 +202,23 @@
             border-color: #ff2e63;
         }
 
+        /* Horizontal chunk rows & divider lines */
+        .chunk-row {
+            display: block;
+            padding: 6px 8px 14px;
+            margin-bottom: 12px;
+            border-bottom: 2px solid #353535;
+        }
+        .chunk-row:last-child {
+            margin-bottom: 0;
+            border-bottom: none;
+            padding-bottom: 4px;
+        }
+        .chunk-row.chunk-editing {
+            background-color: rgba(0, 173, 181, 0.05);
+            border-radius: 8px;
+        }
+
         .word-token {
             display: inline-block;
             max-width: 100%;
@@ -182,6 +241,11 @@
             -webkit-tap-highlight-color: transparent;
             -webkit-touch-callout: none;
             touch-action: pan-y manipulation;
+        }
+
+        .word-token.chunk-queued {
+            outline-color: #00ff75;
+            background-color: rgba(0, 255, 117, 0.12);
         }
 
         /* Exact per-character tone colors */
@@ -215,7 +279,10 @@
 
     <div class="container">
         <div id="nav-bar">
-            <button class="nav-btn" onclick="showInputPage()">⬅ Back to Input</button>
+            <div class="nav-left">
+                <button class="nav-btn" onclick="showInputPage()">⬅ Back to Input</button>
+                <button id="custom-chunks-btn" class="nav-btn" onclick="toggleCustomChunksMode()">✂ Custom Chunks</button>
+            </div>
             <button id="toggle-sentence-btn" class="nav-btn" onclick="toggleSentenceView()">📄 Show Full Sentence</button>
         </div>
 
@@ -236,6 +303,14 @@
 
         <div id="study-page" class="page">
             <h2 id="study-title">Interactive Sentence View</h2>
+
+            <div id="chunk-toolbar">
+                <button class="chunk-action-btn chunk-confirm-btn" onclick="confirmSelectedChunk()">Confirm Chunk</button>
+                <button class="chunk-action-btn" onclick="moveSelectedWord(-1)">Move ↑ Chunk</button>
+                <button class="chunk-action-btn" onclick="moveSelectedWord(1)">Move ↓ Chunk</button>
+                <button class="chunk-action-btn" onclick="ungroupSelectedWords()">Ungroup</button>
+                <button class="chunk-action-btn" onclick="clearAllChunks()">Reset Chunks</button>
+            </div>
             
             <div id="display-box"></div>
             <div id="sentence-box" style="display: none;"></div>
@@ -252,12 +327,22 @@
         const displayBox = document.getElementById('display-box');
         const sentenceBox = document.getElementById('sentence-box');
         const toggleBtn = document.getElementById('toggle-sentence-btn');
+        const customChunksBtn = document.getElementById('custom-chunks-btn');
+        const chunkToolbar = document.getElementById('chunk-toolbar');
         const studyTitle = document.getElementById('study-title');
         const studyHint = document.getElementById('study-hint');
 
         let isViewingFullSentence = false;
+        let isCustomChunkMode = false;
         let activeWordToken = null;
         let lockedBoxHeight = null;
+
+        // Each word item has { id, chinese, pinyin, english, note, state }
+        // Each chunk is an array of word indices (0..N-1). Initially each word is its own chunk so the sentence renders cleanly.
+        let wordItems = [];
+        let chunks = [];
+        let queuedWordIndices = new Set();
+        let focusedWordIndex = null;
 
         const LONG_PRESS_MS = 450;
         let boxLongPressTimer = null;
@@ -419,6 +504,260 @@
             return frag;
         }
 
+        function normalizeChunks() {
+            const seen = new Set();
+            const cleaned = [];
+
+            chunks.forEach(group => {
+                const valid = group.filter(idx => idx >= 0 && idx < wordItems.length && !seen.has(idx));
+                valid.forEach(idx => seen.add(idx));
+                if (valid.length > 0) {
+                    cleaned.push(valid);
+                }
+            });
+
+            for (let i = 0; i < wordItems.length; i++) {
+                if (!seen.has(i)) {
+                    cleaned.push([i]);
+                }
+            }
+
+            chunks = cleaned;
+        }
+
+        function findChunkIndexForWord(wordIdx) {
+            return chunks.findIndex(group => group.includes(wordIdx));
+        }
+
+        function toggleCustomChunksMode() {
+            if (isViewingFullSentence) {
+                toggleSentenceView();
+            }
+            isCustomChunkMode = !isCustomChunkMode;
+            queuedWordIndices.clear();
+            activeWordToken = null;
+
+            if (isCustomChunkMode) {
+                customChunksBtn.classList.add('chunk-active');
+                customChunksBtn.textContent = "✓ Done Chunks";
+                chunkToolbar.classList.add('active');
+                studyTitle.textContent = "Custom Chunks Editor";
+                studyHint.textContent = "Select words to group → Confirm Chunk. Or pick a word to Move ↑/↓ Chunk or Ungroup.";
+            } else {
+                customChunksBtn.classList.remove('chunk-active');
+                customChunksBtn.textContent = "✂ Custom Chunks";
+                chunkToolbar.classList.remove('active');
+                studyTitle.textContent = "Interactive Sentence View";
+                studyHint.textContent = "Tap: English → Pinyin → Notes (if any). Hold on word box to reset to Chinese, or tap outside box to reset.";
+            }
+
+            renderStudyDisplay();
+        }
+
+        function confirmSelectedChunk() {
+            if (queuedWordIndices.size === 0) return;
+
+            const selectedSorted = Array.from(queuedWordIndices).sort((a, b) => a - b);
+            const firstIdx = selectedSorted[0];
+            let targetChunkIdx = findChunkIndexForWord(firstIdx);
+            if (targetChunkIdx < 0) targetChunkIdx = 0;
+
+            const selectedSet = new Set(selectedSorted);
+            // Remove selected words from their current chunks
+            chunks = chunks
+                .map(group => group.filter(idx => !selectedSet.has(idx)))
+                .filter(group => group.length > 0);
+
+            // Clamp insertion position
+            const insertAt = Math.min(targetChunkIdx, chunks.length);
+            chunks.splice(insertAt, 0, selectedSorted);
+
+            queuedWordIndices.clear();
+            focusedWordIndex = selectedSorted[selectedSorted.length - 1];
+            normalizeChunks();
+            renderStudyDisplay();
+        }
+
+        function moveSelectedWord(direction) {
+            const targetIdx = focusedWordIndex !== null
+                ? focusedWordIndex
+                : (queuedWordIndices.size > 0 ? Array.from(queuedWordIndices).pop() : null);
+
+            if (targetIdx === null || targetIdx === undefined) return;
+
+            normalizeChunks();
+            const currentChunkIdx = findChunkIndexForWord(targetIdx);
+            if (currentChunkIdx < 0) return;
+
+            const currentGroup = chunks[currentChunkIdx];
+            // If word is alone in its own chunk, insert it into the adjacent chunk; otherwise move it into the adjacent chunk
+            const nextChunkIdx = currentChunkIdx + direction;
+
+            if (nextChunkIdx >= 0 && nextChunkIdx < chunks.length) {
+                currentGroup.splice(currentGroup.indexOf(targetIdx), 1);
+                if (currentGroup.length === 0) {
+                    chunks.splice(currentChunkIdx, 1);
+                }
+                const adjustedNextIdx = currentGroup.length === 0 && direction < 0
+                    ? Math.max(0, nextChunkIdx - 1)
+                    : (currentGroup.length === 0 ? Math.min(chunks.length - 1, nextChunkIdx) : nextChunkIdx);
+
+                if (direction > 0) {
+                    chunks[adjustedNextIdx].unshift(targetIdx);
+                } else {
+                    chunks[adjustedNextIdx].push(targetIdx);
+                }
+            } else if (currentGroup.length > 1) {
+                // Create a new adjacent chunk when moving off the top or bottom edge
+                currentGroup.splice(currentGroup.indexOf(targetIdx), 1);
+                if (direction < 0) {
+                    chunks.unshift([targetIdx]);
+                } else {
+                    chunks.push([targetIdx]);
+                }
+            }
+
+            focusedWordIndex = targetIdx;
+            normalizeChunks();
+            renderStudyDisplay();
+        }
+
+        function ungroupSelectedWords() {
+            const targets = queuedWordIndices.size > 0
+                ? Array.from(queuedWordIndices)
+                : (focusedWordIndex !== null ? [focusedWordIndex] : []);
+
+            if (targets.length === 0) return;
+
+            const targetSet = new Set(targets);
+            const newChunks = [];
+
+            chunks.forEach(group => {
+                const remaining = [];
+                group.forEach(idx => {
+                    if (targetSet.has(idx)) {
+                        newChunks.push([idx]);
+                    } else {
+                        remaining.push(idx);
+                    }
+                });
+                if (remaining.length > 0) {
+                    newChunks.push(remaining);
+                }
+            });
+
+            chunks = newChunks;
+            queuedWordIndices.clear();
+            normalizeChunks();
+            renderStudyDisplay();
+        }
+
+        function clearAllChunks() {
+            chunks = wordItems.map((_, idx) => [idx]);
+            queuedWordIndices.clear();
+            focusedWordIndex = null;
+            renderStudyDisplay();
+        }
+
+        function renderStudyDisplay() {
+            normalizeChunks();
+            displayBox.innerHTML = "";
+            activeWordToken = null;
+
+            const focusedChunkIdx = focusedWordIndex !== null ? findChunkIndexForWord(focusedWordIndex) : -1;
+
+            chunks.forEach((group, chunkIdx) => {
+                const row = document.createElement('div');
+                row.className = 'chunk-row' + (isCustomChunkMode && chunkIdx === focusedChunkIdx ? ' chunk-editing' : '');
+
+                group.forEach(wordIdx => {
+                    const item = wordItems[wordIdx];
+                    const token = document.createElement('span');
+                    token.className = 'word-token';
+
+                    if (isCustomChunkMode && queuedWordIndices.has(wordIdx)) {
+                        token.classList.add('chunk-queued');
+                    }
+
+                    const hasValidNote = (item.displayNote !== "");
+                    const maxStates = hasValidNote ? 4 : 3;
+
+                    function applyTokenStateVisual() {
+                        token.innerHTML = "";
+                        token.classList.remove('state-chinese', 'state-english', 'state-pinyin', 'state-note', 'active-word');
+                        if (token === activeWordToken) {
+                            token.classList.add('active-word');
+                        }
+
+                        if (item.state === 0) {
+                            token.classList.add('state-chinese');
+                            token.appendChild(renderColoredChinese(item.chinese, item.pinyin));
+                        } else if (item.state === 1) {
+                            token.textContent = item.displayEnglish;
+                            token.classList.add('state-english');
+                        } else if (item.state === 2) {
+                            token.textContent = item.displayPinyin;
+                            token.classList.add('state-pinyin');
+                        } else if (item.state === 3) {
+                            token.textContent = item.displayNote;
+                            token.classList.add('state-note');
+                        }
+                    }
+
+                    applyTokenStateVisual();
+
+                    token.isExpanded = () => item.state !== 0;
+
+                    token.resetToChinese = () => {
+                        item.state = 0;
+                        applyTokenStateVisual();
+                    };
+
+                    token.triggerCycle = () => {
+                        item.state = (item.state + 1) % maxStates;
+                        applyTokenStateVisual();
+                    };
+
+                    token.onclick = (e) => {
+                        e.stopPropagation();
+                        e.preventDefault();
+
+                        if (suppressNextClick) {
+                            suppressNextClick = false;
+                            return;
+                        }
+
+                        if (isCustomChunkMode) {
+                            focusedWordIndex = wordIdx;
+                            if (queuedWordIndices.has(wordIdx)) {
+                                queuedWordIndices.delete(wordIdx);
+                            } else {
+                                queuedWordIndices.add(wordIdx);
+                            }
+                            renderStudyDisplay();
+                            return;
+                        }
+
+                        if (activeWordToken === token) {
+                            token.triggerCycle();
+                        } else {
+                            if (activeWordToken) {
+                                activeWordToken.classList.remove('active-word');
+                            }
+                            activeWordToken = token;
+                            item.state = (item.state + 1) % maxStates;
+                            applyTokenStateVisual();
+                        }
+                    };
+
+                    row.appendChild(token);
+                    row.appendChild(document.createTextNode(" "));
+                });
+
+                displayBox.appendChild(row);
+            });
+        }
+
         function lockDisplayBoxSize() {
             displayBox.style.height = 'auto';
             const naturalHeight = displayBox.offsetHeight;
@@ -436,11 +775,11 @@
 
         function resetAllWordsInstant() {
             clearBoxLongPressTimer();
-            const tokens = displayBox.querySelectorAll('.word-token');
-            tokens.forEach(token => {
-                token.resetToChinese();
+            wordItems.forEach(item => {
+                item.state = 0;
             });
             activeWordToken = null;
+            renderStudyDisplay();
         }
 
         displayBox.addEventListener('pointerdown', (e) => {
@@ -487,8 +826,8 @@
 
         window.addEventListener('resize', () => {
             if (studyPage.classList.contains('active') && !isViewingFullSentence) {
-                const anyExpanded = Array.from(displayBox.querySelectorAll('.word-token')).some(t => t.isExpanded());
-                if (!anyExpanded) {
+                const anyExpanded = wordItems.some(item => item.state !== 0);
+                if (!anyExpanded && !isCustomChunkMode) {
                     lockDisplayBoxSize();
                 }
             }
@@ -503,6 +842,12 @@
         function showInputPage() {
             clearBoxLongPressTimer();
             suppressNextClick = false;
+            isCustomChunkMode = false;
+            queuedWordIndices.clear();
+            focusedWordIndex = null;
+            customChunksBtn.classList.remove('chunk-active');
+            customChunksBtn.textContent = "✂ Custom Chunks";
+            chunkToolbar.classList.remove('active');
             studyPage.classList.remove('active');
             inputPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'none';
@@ -518,6 +863,7 @@
             
             if (isViewingFullSentence) {
                 displayBox.style.display = "none";
+                chunkToolbar.classList.remove('active');
                 sentenceBox.style.display = "block";
                 if (lockedBoxHeight) sentenceBox.style.height = lockedBoxHeight;
                 sentenceBox.scrollTop = 0;
@@ -528,8 +874,11 @@
             } else {
                 sentenceBox.style.display = "none";
                 displayBox.style.display = "block";
+                if (isCustomChunkMode) {
+                    chunkToolbar.classList.add('active');
+                }
                 if (lockedBoxHeight) displayBox.style.height = lockedBoxHeight;
-                studyTitle.textContent = "Interactive Sentence View";
+                studyTitle.textContent = isCustomChunkMode ? "Custom Chunks Editor" : "Interactive Sentence View";
                 studyHint.style.opacity = "1";
                 toggleBtn.textContent = "📄 Show Full Sentence";
                 toggleBtn.classList.remove('toggle-active');
@@ -542,7 +891,7 @@
                 suppressNextClick = false;
                 return;
             }
-            if (e.target.closest('#display-box') || e.target.closest('button')) return;
+            if (e.target.closest('#display-box') || e.target.closest('button') || e.target.closest('#chunk-toolbar')) return;
             resetAllWordsInstant();
         });
 
@@ -551,7 +900,7 @@
                 suppressNextClick = false;
                 return;
             }
-            if (activeWordToken && !isViewingFullSentence && e.target === displayBox) {
+            if (!isCustomChunkMode && activeWordToken && !isViewingFullSentence && e.target === displayBox) {
                 activeWordToken.triggerCycle();
             }
         };
@@ -564,10 +913,17 @@
             }
 
             displayBox.innerHTML = "";
+            displayBox.style.height = "auto";
             displayBox.scrollTop = 0;
             activeWordToken = null; 
             suppressNextClick = false;
             clearBoxLongPressTimer();
+            isCustomChunkMode = false;
+            queuedWordIndices.clear();
+            focusedWordIndex = null;
+            customChunksBtn.classList.remove('chunk-active');
+            customChunksBtn.textContent = "✂ Custom Chunks";
+            chunkToolbar.classList.remove('active');
             
             const fullRefText = sentenceInput.value.trim();
             if (fullRefText) {
@@ -602,85 +958,27 @@
                 return;
             }
 
-            dataSegments.forEach(data => {
-                const displayPinyin = (data.pinyin === "—" ? "—" : data.pinyin)
-                    .replace(/^["“'‘]|["”'’]$/g, '');
-                const displayEnglish = (data.english === "—" ? "Not directly translated" : data.english)
-                    .replace(/^["“'‘]|["”'’]$/g, '');
-                const displayNote = data.note === "—" ? "" : data.note;
+            wordItems = dataSegments.map((data, idx) => ({
+                id: idx,
+                chinese: data.chinese,
+                pinyin: data.pinyin,
+                displayPinyin: (data.pinyin === "—" ? "—" : data.pinyin).replace(/^["“'‘]|["”'’]$/g, ''),
+                displayEnglish: (data.english === "—" ? "Not directly translated" : data.english).replace(/^["“'‘]|["”'’]$/g, ''),
+                displayNote: data.note === "—" ? "" : data.note,
+                state: 0
+            }));
 
-                const token = document.createElement('span');
-                token.className = 'word-token state-chinese';
-                token.appendChild(renderColoredChinese(data.chinese, data.pinyin));
-
-                const hasValidNote = (displayNote !== "");
-                // 0 = Tone-colored Chinese, 1 = English translation, 2 = Pinyin, 3 = Notes (if present)
-                const maxStates = hasValidNote ? 4 : 3;
-                let currentState = 0;
-
-                function renderState() {
-                    token.className = 'word-token' + (token === activeWordToken ? ' active-word' : '');
-                    token.innerHTML = "";
-
-                    if (currentState === 0) {
-                        token.classList.add('state-chinese');
-                        token.appendChild(renderColoredChinese(data.chinese, data.pinyin));
-                    } else if (currentState === 1) {
-                        token.textContent = displayEnglish;
-                        token.classList.add('state-english');
-                    } else if (currentState === 2) {
-                        token.textContent = displayPinyin;
-                        token.classList.add('state-pinyin');
-                    } else if (currentState === 3) {
-                        token.textContent = displayNote;
-                        token.classList.add('state-note');
-                    }
-                }
-
-                token.isExpanded = () => currentState !== 0;
-
-                token.resetToChinese = () => {
-                    currentState = 0;
-                    renderState();
-                };
-
-                token.triggerCycle = () => {
-                    currentState = (currentState + 1) % maxStates;
-                    renderState();
-                };
-
-                token.onclick = (e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-
-                    if (suppressNextClick) {
-                        suppressNextClick = false;
-                        return;
-                    }
-                    
-                    if (activeWordToken === token) {
-                        token.triggerCycle();
-                    } else {
-                        if (activeWordToken) {
-                            activeWordToken.classList.remove('active-word');
-                        }
-                        activeWordToken = token;
-                        currentState = (currentState + 1) % maxStates;
-                        renderState();
-                    }
-                };
-
-                displayBox.appendChild(token);
-                displayBox.appendChild(document.createTextNode(" "));
-            });
+            chunks = wordItems.map((_, idx) => [idx]);
 
             inputPage.classList.remove('active');
             studyPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'flex';
             sentenceBox.style.display = "none";
             displayBox.style.display = "block";
+            studyTitle.textContent = "Interactive Sentence View";
+            studyHint.textContent = "Tap: English → Pinyin → Notes (if any). Hold on word box to reset to Chinese, or tap outside box to reset.";
 
-            // Capture and lock the full natural height of the Chinese word box so it never resizes on tap
+            renderStudyDisplay();
             lockDisplayBoxSize();
         }
     </script>
