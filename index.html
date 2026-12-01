@@ -202,21 +202,17 @@
             border-color: #ff2e63;
         }
 
-        /* Horizontal chunk rows & divider lines */
-        .chunk-row {
+        /* Horizontal divider line & line break around custom chunks */
+        .chunk-block {
             display: block;
-            padding: 6px 8px 14px;
-            margin-bottom: 12px;
+            padding: 8px 6px 14px;
+            margin: 12px 0;
+            border-top: 2px solid #353535;
             border-bottom: 2px solid #353535;
-        }
-        .chunk-row:last-child {
-            margin-bottom: 0;
-            border-bottom: none;
-            padding-bottom: 4px;
-        }
-        .chunk-row.chunk-editing {
-            background-color: rgba(0, 173, 181, 0.05);
             border-radius: 8px;
+        }
+        .chunk-block.chunk-editing {
+            background-color: rgba(0, 173, 181, 0.06);
         }
 
         .word-token {
@@ -337,8 +333,8 @@
         let activeWordToken = null;
         let lockedBoxHeight = null;
 
-        // Each word item has { id, chinese, pinyin, english, note, state }
-        // Each chunk is an array of word indices (0..N-1). Initially each word is its own chunk so the sentence renders cleanly.
+        // Each chunk is { words: number[], explicit: boolean }
+        // Initially a single chunk with all words so the sentence renders as a normal continuous flow.
         let wordItems = [];
         let chunks = [];
         let queuedWordIndices = new Set();
@@ -509,16 +505,16 @@
             const cleaned = [];
 
             chunks.forEach(group => {
-                const valid = group.filter(idx => idx >= 0 && idx < wordItems.length && !seen.has(idx));
-                valid.forEach(idx => seen.add(idx));
-                if (valid.length > 0) {
-                    cleaned.push(valid);
+                const words = (group.words || []).filter(idx => idx >= 0 && idx < wordItems.length && !seen.has(idx));
+                words.forEach(idx => seen.add(idx));
+                if (words.length > 0) {
+                    cleaned.push({ words, explicit: Boolean(group.explicit) });
                 }
             });
 
             for (let i = 0; i < wordItems.length; i++) {
                 if (!seen.has(i)) {
-                    cleaned.push([i]);
+                    cleaned.push({ words: [i], explicit: false });
                 }
             }
 
@@ -526,7 +522,7 @@
         }
 
         function findChunkIndexForWord(wordIdx) {
-            return chunks.findIndex(group => group.includes(wordIdx));
+            return chunks.findIndex(group => group.words.includes(wordIdx));
         }
 
         function toggleCustomChunksMode() {
@@ -563,14 +559,15 @@
             if (targetChunkIdx < 0) targetChunkIdx = 0;
 
             const selectedSet = new Set(selectedSorted);
-            // Remove selected words from their current chunks
             chunks = chunks
-                .map(group => group.filter(idx => !selectedSet.has(idx)))
-                .filter(group => group.length > 0);
+                .map(group => ({
+                    words: group.words.filter(idx => !selectedSet.has(idx)),
+                    explicit: group.explicit
+                }))
+                .filter(group => group.words.length > 0);
 
-            // Clamp insertion position
             const insertAt = Math.min(targetChunkIdx, chunks.length);
-            chunks.splice(insertAt, 0, selectedSorted);
+            chunks.splice(insertAt, 0, { words: selectedSorted, explicit: true });
 
             queuedWordIndices.clear();
             focusedWordIndex = selectedSorted[selectedSorted.length - 1];
@@ -590,30 +587,30 @@
             if (currentChunkIdx < 0) return;
 
             const currentGroup = chunks[currentChunkIdx];
-            // If word is alone in its own chunk, insert it into the adjacent chunk; otherwise move it into the adjacent chunk
             const nextChunkIdx = currentChunkIdx + direction;
 
             if (nextChunkIdx >= 0 && nextChunkIdx < chunks.length) {
-                currentGroup.splice(currentGroup.indexOf(targetIdx), 1);
-                if (currentGroup.length === 0) {
+                currentGroup.words.splice(currentGroup.words.indexOf(targetIdx), 1);
+                const removedCurrent = currentGroup.words.length === 0;
+                if (removedCurrent) {
                     chunks.splice(currentChunkIdx, 1);
                 }
-                const adjustedNextIdx = currentGroup.length === 0 && direction < 0
+                const adjustedNextIdx = removedCurrent && direction < 0
                     ? Math.max(0, nextChunkIdx - 1)
-                    : (currentGroup.length === 0 ? Math.min(chunks.length - 1, nextChunkIdx) : nextChunkIdx);
+                    : (removedCurrent ? Math.min(chunks.length - 1, nextChunkIdx) : nextChunkIdx);
 
                 if (direction > 0) {
-                    chunks[adjustedNextIdx].unshift(targetIdx);
+                    chunks[adjustedNextIdx].words.unshift(targetIdx);
                 } else {
-                    chunks[adjustedNextIdx].push(targetIdx);
+                    chunks[adjustedNextIdx].words.push(targetIdx);
                 }
-            } else if (currentGroup.length > 1) {
-                // Create a new adjacent chunk when moving off the top or bottom edge
-                currentGroup.splice(currentGroup.indexOf(targetIdx), 1);
+                chunks[adjustedNextIdx].explicit = true;
+            } else if (currentGroup.words.length > 1) {
+                currentGroup.words.splice(currentGroup.words.indexOf(targetIdx), 1);
                 if (direction < 0) {
-                    chunks.unshift([targetIdx]);
+                    chunks.unshift({ words: [targetIdx], explicit: true });
                 } else {
-                    chunks.push([targetIdx]);
+                    chunks.push({ words: [targetIdx], explicit: true });
                 }
             }
 
@@ -634,15 +631,15 @@
 
             chunks.forEach(group => {
                 const remaining = [];
-                group.forEach(idx => {
+                group.words.forEach(idx => {
                     if (targetSet.has(idx)) {
-                        newChunks.push([idx]);
+                        newChunks.push({ words: [idx], explicit: false });
                     } else {
                         remaining.push(idx);
                     }
                 });
                 if (remaining.length > 0) {
-                    newChunks.push(remaining);
+                    newChunks.push({ words: remaining, explicit: group.explicit && remaining.length > 1 });
                 }
             });
 
@@ -653,7 +650,9 @@
         }
 
         function clearAllChunks() {
-            chunks = wordItems.map((_, idx) => [idx]);
+            chunks = wordItems.length > 0
+                ? [{ words: wordItems.map((_, idx) => idx), explicit: false }]
+                : [];
             queuedWordIndices.clear();
             focusedWordIndex = null;
             renderStudyDisplay();
@@ -667,10 +666,13 @@
             const focusedChunkIdx = focusedWordIndex !== null ? findChunkIndexForWord(focusedWordIndex) : -1;
 
             chunks.forEach((group, chunkIdx) => {
-                const row = document.createElement('div');
-                row.className = 'chunk-row' + (isCustomChunkMode && chunkIdx === focusedChunkIdx ? ' chunk-editing' : '');
+                const isSeparatedChunk = group.explicit || group.words.length > 1;
+                const container = document.createElement(isSeparatedChunk ? 'div' : 'span');
+                if (isSeparatedChunk) {
+                    container.className = 'chunk-block' + (isCustomChunkMode && chunkIdx === focusedChunkIdx ? ' chunk-editing' : '');
+                }
 
-                group.forEach(wordIdx => {
+                group.words.forEach(wordIdx => {
                     const item = wordItems[wordIdx];
                     const token = document.createElement('span');
                     token.className = 'word-token';
@@ -750,11 +752,11 @@
                         }
                     };
 
-                    row.appendChild(token);
-                    row.appendChild(document.createTextNode(" "));
+                    container.appendChild(token);
+                    container.appendChild(document.createTextNode(" "));
                 });
 
-                displayBox.appendChild(row);
+                displayBox.appendChild(container);
             });
         }
 
@@ -968,7 +970,9 @@
                 state: 0
             }));
 
-            chunks = wordItems.map((_, idx) => [idx]);
+            chunks = wordItems.length > 0
+                ? [{ words: wordItems.map((_, idx) => idx), explicit: false }]
+                : [];
 
             inputPage.classList.remove('active');
             studyPage.classList.add('active');
