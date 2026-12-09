@@ -6,7 +6,7 @@
     <title>AI Chinese Pattern Study App</title>
     <style>
         :root {
-            --font-scale: 1;
+            --font-scale: 0.72;
         }
 
         body {
@@ -363,9 +363,9 @@
             <div class="size-selector-group">
                 <h3>3. Text Size</h3>
                 <div class="size-options" id="size-options">
-                    <button type="button" class="size-btn" data-scale="0.72" onclick="selectTextSize(this)">Very Small</button>
+                    <button type="button" class="size-btn active-size" data-scale="0.72" onclick="selectTextSize(this)">Very Small</button>
                     <button type="button" class="size-btn" data-scale="0.86" onclick="selectTextSize(this)">Small</button>
-                    <button type="button" class="size-btn active-size" data-scale="1" onclick="selectTextSize(this)">Medium</button>
+                    <button type="button" class="size-btn" data-scale="1" onclick="selectTextSize(this)">Medium</button>
                     <button type="button" class="size-btn" data-scale="1.22" onclick="selectTextSize(this)">Large</button>
                 </div>
             </div>
@@ -397,6 +397,8 @@
     </div>
 
     <script>
+        const STORAGE_KEY = 'ai_chinese_study_app_state_v1';
+
         const aiInput = document.getElementById('ai-input');
         const sentenceInput = document.getElementById('full-sentence-input');
         const studyPage = document.getElementById('study-page');
@@ -413,11 +415,8 @@
         let isCustomChunkMode = false;
         let activeWordToken = null;
         let lockedBoxHeight = null;
-        let currentFontScale = 1;
+        let currentFontScale = 0.72;
 
-        // wordItems: array of word objects
-        // chunks: array of { words: number[], explicit: boolean }
-        // joinedGroups: array of number[] (each sub-array holds adjacent word indices joined together into one unit like 我跟你说)
         let wordItems = [];
         let chunks = [];
         let joinedGroups = [];
@@ -430,12 +429,35 @@
         let pressStartX = 0;
         let pressStartY = 0;
 
+        function persistAppState() {
+            try {
+                const payload = {
+                    aiText: aiInput.value,
+                    refText: sentenceInput.value,
+                    fontScale: currentFontScale,
+                    activeScreen: studyPage.classList.contains('active') ? 'study' : 'input',
+                    isCustomChunkMode: isCustomChunkMode,
+                    chunks: chunks,
+                    joinedGroups: joinedGroups
+                };
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+            } catch (_) {
+                // Ignore storage quota or private mode errors
+            }
+        }
+
+        function applyScaleUI(scale) {
+            const numericScale = parseFloat(scale) || 0.72;
+            currentFontScale = numericScale;
+            document.documentElement.style.setProperty('--font-scale', numericScale);
+            document.querySelectorAll('#size-options .size-btn').forEach(b => {
+                b.classList.toggle('active-size', parseFloat(b.dataset.scale) === numericScale);
+            });
+        }
+
         function selectTextSize(btn) {
-            const scale = parseFloat(btn.dataset.scale) || 1;
-            currentFontScale = scale;
-            document.documentElement.style.setProperty('--font-scale', scale);
-            document.querySelectorAll('#size-options .size-btn').forEach(b => b.classList.remove('active-size'));
-            btn.classList.add('active-size');
+            applyScaleUI(btn.dataset.scale);
+            persistAppState();
         }
 
         const TONE_MARKS = {
@@ -592,6 +614,42 @@
             return frag;
         }
 
+        function parseRawSegments(rawText) {
+            let processed = rawText.trim();
+            if (!processed) return [];
+
+            processed = processed.replace(/([\.）\?\.!])\s+(?=[^|\n]+?\|)/g, "$1\n");
+            const lines = processed.split('\n').map(l => l.trim()).filter(l => l !== "");
+            const dataSegments = [];
+
+            lines.forEach(line => {
+                const parts = line.split('|').map(p => p.trim());
+                if (parts.length >= 3) {
+                    const chinese = parts[0];
+                    const pinyin = parts[1];
+                    const english = parts[2];
+                    const note = parts[3] ? parts[3] : "";
+                    if (chinese) {
+                        dataSegments.push({ chinese, pinyin, english, note });
+                    }
+                }
+            });
+
+            return dataSegments;
+        }
+
+        function buildWordItemsFromSegments(dataSegments) {
+            return dataSegments.map((data, idx) => ({
+                id: idx,
+                chinese: data.chinese,
+                pinyin: data.pinyin,
+                displayPinyin: (data.pinyin === "—" ? "—" : data.pinyin).replace(/^["“'‘]|["”'’]$/g, ''),
+                displayEnglish: (data.english === "—" ? "Not directly translated" : data.english).replace(/^["“'‘]|["”'’]$/g, ''),
+                displayNote: data.note === "—" ? "" : data.note,
+                state: 0
+            }));
+        }
+
         function normalizeChunks() {
             const seen = new Set();
             const cleaned = [];
@@ -613,6 +671,22 @@
             chunks = cleaned;
         }
 
+        function normalizeJoinedGroups() {
+            const seen = new Set();
+            const cleaned = [];
+
+            joinedGroups.forEach(grp => {
+                if (!Array.isArray(grp)) return;
+                const valid = grp.filter(idx => idx >= 0 && idx < wordItems.length && !seen.has(idx));
+                valid.forEach(idx => seen.add(idx));
+                if (valid.length > 1) {
+                    cleaned.push(valid);
+                }
+            });
+
+            joinedGroups = cleaned;
+        }
+
         function findChunkIndexForWord(wordIdx) {
             return chunks.findIndex(group => group.words.includes(wordIdx));
         }
@@ -621,14 +695,7 @@
             return joinedGroups.find(grp => grp.includes(wordIdx)) || null;
         }
 
-        function toggleCustomChunksMode() {
-            if (isViewingFullSentence) {
-                toggleSentenceView();
-            }
-            isCustomChunkMode = !isCustomChunkMode;
-            queuedWordIndices.clear();
-            activeWordToken = null;
-
+        function syncChunkModeUI() {
             if (isCustomChunkMode) {
                 customChunksBtn.classList.add('chunk-active');
                 customChunksBtn.textContent = "✓ Done Chunks";
@@ -642,8 +709,18 @@
                 studyTitle.textContent = "Interactive Sentence View";
                 studyHint.textContent = "Tap: English → Pinyin → Notes (if any). Hold on word box to reset to Chinese, or tap outside box to reset.";
             }
+        }
 
+        function toggleCustomChunksMode() {
+            if (isViewingFullSentence) {
+                toggleSentenceView();
+            }
+            isCustomChunkMode = !isCustomChunkMode;
+            queuedWordIndices.clear();
+            activeWordToken = null;
+            syncChunkModeUI();
             renderStudyDisplay();
+            persistAppState();
         }
 
         function confirmSelectedChunk() {
@@ -669,6 +746,7 @@
             focusedWordIndex = selectedSorted[selectedSorted.length - 1];
             normalizeChunks();
             renderStudyDisplay();
+            persistAppState();
         }
 
         function joinSelectedWords() {
@@ -677,22 +755,18 @@
             const selectedSorted = Array.from(queuedWordIndices).sort((a, b) => a - b);
             const selectedSet = new Set(selectedSorted);
 
-            // Remove selected words from any older joined groups first
             joinedGroups = joinedGroups
                 .map(grp => grp.filter(idx => !selectedSet.has(idx)))
                 .filter(grp => grp.length > 1);
 
-            // Ensure all joined words reside together in order inside the target chunk
             const firstIdx = selectedSorted[0];
             const targetChunkIdx = Math.max(0, findChunkIndexForWord(firstIdx));
             const targetChunk = chunks[targetChunkIdx];
 
-            // Remove selected words from all chunks
             chunks.forEach(group => {
                 group.words = group.words.filter(idx => !selectedSet.has(idx));
             });
 
-            // Re-insert the joined words together in their natural sequence inside targetChunk
             const insertPos = targetChunk.words.findIndex(idx => idx > firstIdx);
             if (insertPos === -1) {
                 targetChunk.words.push(...selectedSorted);
@@ -706,7 +780,9 @@
             queuedWordIndices.clear();
             focusedWordIndex = selectedSorted[selectedSorted.length - 1];
             normalizeChunks();
+            normalizeJoinedGroups();
             renderStudyDisplay();
+            persistAppState();
         }
 
         function unjoinSelectedWords() {
@@ -720,6 +796,7 @@
             joinedGroups = joinedGroups.filter(grp => !grp.some(idx => targetSet.has(idx)));
             queuedWordIndices.clear();
             renderStudyDisplay();
+            persistAppState();
         }
 
         function moveSelectedWord(direction) {
@@ -733,7 +810,6 @@
             const currentChunkIdx = findChunkIndexForWord(targetIdx);
             if (currentChunkIdx < 0) return;
 
-            // If word belongs to a joined group, move the whole joined unit together
             const joinedGrp = findJoinedGroupForWord(targetIdx);
             const movingWords = joinedGrp ? [...joinedGrp] : [targetIdx];
             const movingSet = new Set(movingWords);
@@ -769,6 +845,7 @@
             focusedWordIndex = targetIdx;
             normalizeChunks();
             renderStudyDisplay();
+            persistAppState();
         }
 
         function ungroupSelectedWords() {
@@ -800,6 +877,7 @@
             queuedWordIndices.clear();
             normalizeChunks();
             renderStudyDisplay();
+            persistAppState();
         }
 
         function clearAllChunks() {
@@ -810,6 +888,7 @@
             queuedWordIndices.clear();
             focusedWordIndex = null;
             renderStudyDisplay();
+            persistAppState();
         }
 
         function createWordTokenElement(wordIdx) {
@@ -897,6 +976,7 @@
 
         function renderStudyDisplay() {
             normalizeChunks();
+            normalizeJoinedGroups();
             displayBox.innerHTML = "";
             activeWordToken = null;
 
@@ -915,7 +995,6 @@
                     const joinedGrp = findJoinedGroupForWord(wordIdx);
 
                     if (joinedGrp && joinedGrp.length > 1) {
-                        // Collect consecutive words in this chunk that belong to the same joined unit
                         const unitIndices = [];
                         while (i < group.words.length && joinedGrp.includes(group.words[i])) {
                             unitIndices.push(group.words[i]);
@@ -1023,6 +1102,12 @@
         function clearAllInputs() {
             aiInput.value = '';
             sentenceInput.value = '';
+            wordItems = [];
+            chunks = [];
+            joinedGroups = [];
+            queuedWordIndices.clear();
+            focusedWordIndex = null;
+            persistAppState();
             aiInput.focus();
         }
 
@@ -1032,9 +1117,7 @@
             isCustomChunkMode = false;
             queuedWordIndices.clear();
             focusedWordIndex = null;
-            customChunksBtn.classList.remove('chunk-active');
-            customChunksBtn.textContent = "✂ Custom Chunks";
-            chunkToolbar.classList.remove('active');
+            syncChunkModeUI();
             studyPage.classList.remove('active');
             inputPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'none';
@@ -1042,6 +1125,7 @@
             activeWordToken = null;
             toggleBtn.className = "nav-btn";
             toggleBtn.textContent = "📄 Show Full Sentence";
+            persistAppState();
         }
 
         function toggleSentenceView() {
@@ -1092,26 +1176,41 @@
             }
         };
 
-        function parseAndLoadStudy() {
-            let rawText = aiInput.value.trim();
-            if (!rawText) {
-                alert("Please paste the AI word list data first!");
-                return;
+        function enterStudyView(preserveExistingChunks) {
+            const rawText = aiInput.value.trim();
+            const segments = parseRawSegments(rawText);
+            if (segments.length === 0) {
+                alert("Error: The text format couldn't be automatically extracted. Please check your data contains '|' dividers.");
+                return false;
             }
+
+            const previousCount = wordItems.length;
+            wordItems = buildWordItemsFromSegments(segments);
+
+            const canKeepChunks = preserveExistingChunks &&
+                previousCount === wordItems.length &&
+                Array.isArray(chunks) &&
+                chunks.length > 0;
+
+            if (!canKeepChunks) {
+                chunks = [{ words: wordItems.map((_, idx) => idx), explicit: false }];
+                joinedGroups = [];
+            }
+
+            // Always reset all word reveal states cleanly back to Chinese on entering study mode
+            wordItems.forEach(item => {
+                item.state = 0;
+            });
 
             displayBox.innerHTML = "";
             displayBox.style.height = "auto";
             displayBox.scrollTop = 0;
-            activeWordToken = null; 
+            activeWordToken = null;
             suppressNextClick = false;
             clearBoxLongPressTimer();
-            isCustomChunkMode = false;
             queuedWordIndices.clear();
             focusedWordIndex = null;
-            customChunksBtn.classList.remove('chunk-active');
-            customChunksBtn.textContent = "✂ Custom Chunks";
-            chunkToolbar.classList.remove('active');
-            
+
             const fullRefText = sentenceInput.value.trim();
             if (fullRefText) {
                 sentenceBox.textContent = fullRefText;
@@ -1120,57 +1219,59 @@
                 toggleBtn.style.display = "none";
             }
 
-            rawText = rawText.replace(/([\.）\?\.!])\s+(?=[^|\n]+?\|)/g, "$1\n");
-
-            const lines = rawText.split('\n').map(l => l.trim()).filter(l => l !== "");
-            const dataSegments = [];
-
-            lines.forEach(line => {
-                const parts = line.split('|').map(p => p.trim());
-                
-                if (parts.length >= 3) {
-                    const chinese = parts[0];
-                    const pinyin = parts[1];
-                    const english = parts[2];
-                    const note = parts[3] ? parts[3] : "";
-
-                    if (chinese) {
-                        dataSegments.push({ chinese, pinyin, english, note });
-                    }
-                }
-            });
-
-            if (dataSegments.length === 0) {
-                alert("Error: The text format couldn't be automatically extracted. Please check your data contains '|' dividers.");
-                return;
-            }
-
-            wordItems = dataSegments.map((data, idx) => ({
-                id: idx,
-                chinese: data.chinese,
-                pinyin: data.pinyin,
-                displayPinyin: (data.pinyin === "—" ? "—" : data.pinyin).replace(/^["“'‘]|["”'’]$/g, ''),
-                displayEnglish: (data.english === "—" ? "Not directly translated" : data.english).replace(/^["“'‘]|["”'’]$/g, ''),
-                displayNote: data.note === "—" ? "" : data.note,
-                state: 0
-            }));
-
-            chunks = wordItems.length > 0
-                ? [{ words: wordItems.map((_, idx) => idx), explicit: false }]
-                : [];
-            joinedGroups = [];
-
             inputPage.classList.remove('active');
             studyPage.classList.add('active');
             document.getElementById('nav-bar').style.display = 'flex';
             sentenceBox.style.display = "none";
             displayBox.style.display = "block";
-            studyTitle.textContent = "Interactive Sentence View";
-            studyHint.textContent = "Tap: English → Pinyin → Notes (if any). Hold on word box to reset to Chinese, or tap outside box to reset.";
+            isViewingFullSentence = false;
+            toggleBtn.className = "nav-btn";
+            toggleBtn.textContent = "📄 Show Full Sentence";
 
+            syncChunkModeUI();
             renderStudyDisplay();
             lockDisplayBoxSize();
+            persistAppState();
+            return true;
         }
+
+        function parseAndLoadStudy() {
+            const rawText = aiInput.value.trim();
+            if (!rawText) {
+                alert("Please paste the AI word list data first!");
+                return;
+            }
+            enterStudyView(true);
+        }
+
+        aiInput.addEventListener('input', persistAppState);
+        sentenceInput.addEventListener('input', persistAppState);
+
+        (function restoreSavedState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (!raw) return;
+                const saved = JSON.parse(raw);
+                if (!saved || typeof saved !== 'object') return;
+
+                if (typeof saved.aiText === 'string') aiInput.value = saved.aiText;
+                if (typeof saved.refText === 'string') sentenceInput.value = saved.refText;
+                applyScaleUI(saved.fontScale !== undefined ? saved.fontScale : 0.72);
+
+                if (Array.isArray(saved.chunks)) chunks = saved.chunks;
+                if (Array.isArray(saved.joinedGroups)) joinedGroups = saved.joinedGroups;
+                isCustomChunkMode = Boolean(saved.isCustomChunkMode);
+
+                if (saved.activeScreen === 'study' && aiInput.value.trim()) {
+                    const entered = enterStudyView(true);
+                    if (!entered) {
+                        showInputPage();
+                    }
+                }
+            } catch (_) {
+                // Ignore malformed saved state
+            }
+        })();
     </script>
 </body>
 </html>
