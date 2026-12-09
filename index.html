@@ -5,6 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>AI Chinese Pattern Study App</title>
     <style>
+        :root {
+            --font-scale: 1;
+        }
+
         body {
             font-family: 'Segoe UI', system-ui, sans-serif;
             background-color: #121212;
@@ -25,7 +29,7 @@
         }
 
         h2, h3 { text-align: center; color: #ffffff; margin-bottom: 20px; }
-        h3 { margin-top: 0; margin-bottom: 15px; font-size: 1.2rem; color: #00adb5; }
+        h3 { margin-top: 0; margin-bottom: 12px; font-size: 1.15rem; color: #00adb5; }
 
         .page { display: none; }
         .page.active { display: block; }
@@ -48,8 +52,40 @@
             outline: none;
         }
         
-        #ai-input { height: 180px; }
-        #full-sentence-input { height: 90px; border-style: dotted; }
+        #ai-input { height: 170px; }
+        #full-sentence-input { height: 85px; border-style: dotted; }
+
+        /* Size Selector Row on Input Page */
+        .size-selector-group {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 18px;
+        }
+        .size-options {
+            display: flex;
+            gap: 8px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        button.size-btn {
+            background-color: #1e1e1e;
+            color: #bbb;
+            border: 1px solid #444;
+            padding: 8px 14px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            border-radius: 8px;
+        }
+        button.size-btn:hover {
+            background-color: #292929;
+            color: #fff;
+        }
+        button.size-btn.active-size {
+            background-color: #00adb5;
+            color: #121212;
+            border-color: #00adb5;
+        }
 
         #nav-bar {
             display: none;
@@ -150,6 +186,12 @@
             border-color: #00adb5;
         }
         button.chunk-confirm-btn:hover { background-color: #00c4ce; }
+        button.chunk-join-btn {
+            background-color: #2ecc71;
+            color: #121212;
+            border-color: #2ecc71;
+        }
+        button.chunk-join-btn:hover { background-color: #3be081; }
 
         /* Spacious display window with locked dimensions */
         #display-box, #sentence-box {
@@ -162,10 +204,10 @@
             overscroll-behavior: contain;
             -webkit-overflow-scrolling: touch;
             background-color: #1e1e1e;
-            padding: 35px;
+            padding: 32px 26px;
             border-radius: 12px;
-            line-height: 2.8;
-            font-size: 2rem;
+            line-height: 2.5;
+            font-size: calc(2rem * var(--font-scale));
             text-align: center;
             border: 1px solid #2d2d2d;
             box-shadow: 0 4px 15px rgba(0,0,0,0.5);
@@ -195,7 +237,7 @@
         }
         
         #sentence-box {
-            font-size: 1.3rem;
+            font-size: calc(1.3rem * var(--font-scale));
             text-align: left;
             line-height: 2;
             white-space: pre-wrap;
@@ -213,6 +255,33 @@
         }
         .chunk-block.chunk-editing {
             background-color: rgba(0, 173, 181, 0.06);
+        }
+
+        /* Joined unit wrapper (e.g. 我跟你说) where each sub-part remains individually tappable */
+        .joined-unit {
+            display: inline-flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: center;
+            vertical-align: middle;
+            margin: 4px;
+            padding: 0 4px;
+            border-radius: 6px;
+            border-bottom: 2px solid #00adb5;
+            background-color: rgba(255, 255, 255, 0.02);
+        }
+        .joined-unit .word-token {
+            margin: 0;
+            padding: 2px 3px;
+            border-bottom: none;
+            border-radius: 4px;
+        }
+        .joined-unit .word-token.state-english,
+        .joined-unit .word-token.state-pinyin,
+        .joined-unit .word-token.state-note {
+            margin: 2px 4px;
+            padding: 3px 10px;
+            border-bottom: 2px solid;
         }
 
         .word-token {
@@ -241,7 +310,7 @@
 
         .word-token.chunk-queued {
             outline-color: #00ff75;
-            background-color: rgba(0, 255, 117, 0.12);
+            background-color: rgba(0, 255, 117, 0.14);
         }
 
         /* Exact per-character tone colors */
@@ -251,10 +320,10 @@
         .tone-4 { color: #ff4d6d; } /* Red - 4th tone */
         .tone-5 { color: #c0c7d1; } /* Silver - Light / neutral tone */
 
-        .state-chinese { border-bottom-color: #00adb5; font-size: 2rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: 1.4rem; line-height: 1.45; padding: 4px 12px; background: #252525; border-bottom-style: solid; }
-        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: 1.6rem; line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
-        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: 1.2rem; line-height: 1.45; padding: 4px 12px; background: #2d2015; border-bottom-style: dashed; }
+        .state-chinese { border-bottom-color: #00adb5; font-size: calc(2rem * var(--font-scale)); line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-english { color: #fff600; border-bottom-color: #fff600; font-size: calc(1.4rem * var(--font-scale)); line-height: 1.45; padding: 4px 12px; background: #252525; border-bottom-style: solid; }
+        .state-pinyin { color: #00ff75; border-bottom-color: #00ff75; font-size: calc(1.6rem * var(--font-scale)); line-height: 1.4; padding: 2px 8px; background: transparent; border-bottom-style: solid; }
+        .state-note { color: #ff9f43; border-bottom-color: #ff9f43; font-size: calc(1.2rem * var(--font-scale)); line-height: 1.45; padding: 4px 12px; background: #2d2015; border-bottom-style: dashed; }
 
         .word-token.active-word {
             outline-color: #00adb5;
@@ -290,6 +359,16 @@
             
             <h3>2. Paste Full Reference Text (Optional)</h3>
             <textarea id="full-sentence-input" placeholder="Paste the original unbroken full sentence, Pinyin, and English translation here for quick reference lookups while studying..."></textarea>
+
+            <div class="size-selector-group">
+                <h3>3. Text Size</h3>
+                <div class="size-options" id="size-options">
+                    <button type="button" class="size-btn" data-scale="0.72" onclick="selectTextSize(this)">Very Small</button>
+                    <button type="button" class="size-btn" data-scale="0.86" onclick="selectTextSize(this)">Small</button>
+                    <button type="button" class="size-btn active-size" data-scale="1" onclick="selectTextSize(this)">Medium</button>
+                    <button type="button" class="size-btn" data-scale="1.22" onclick="selectTextSize(this)">Large</button>
+                </div>
+            </div>
             
             <div class="btn-group">
                 <button class="generate-btn" onclick="parseAndLoadStudy()">Generate Flash-Sentence</button>
@@ -302,6 +381,8 @@
 
             <div id="chunk-toolbar">
                 <button class="chunk-action-btn chunk-confirm-btn" onclick="confirmSelectedChunk()">Confirm Chunk</button>
+                <button class="chunk-action-btn chunk-join-btn" onclick="joinSelectedWords()">Join Words</button>
+                <button class="chunk-action-btn" onclick="unjoinSelectedWords()">Unjoin</button>
                 <button class="chunk-action-btn" onclick="moveSelectedWord(-1)">Move ↑ Chunk</button>
                 <button class="chunk-action-btn" onclick="moveSelectedWord(1)">Move ↓ Chunk</button>
                 <button class="chunk-action-btn" onclick="ungroupSelectedWords()">Ungroup</button>
@@ -332,11 +413,14 @@
         let isCustomChunkMode = false;
         let activeWordToken = null;
         let lockedBoxHeight = null;
+        let currentFontScale = 1;
 
-        // Each chunk is { words: number[], explicit: boolean }
-        // Initially a single chunk with all words so the sentence renders as a normal continuous flow.
+        // wordItems: array of word objects
+        // chunks: array of { words: number[], explicit: boolean }
+        // joinedGroups: array of number[] (each sub-array holds adjacent word indices joined together into one unit like 我跟你说)
         let wordItems = [];
         let chunks = [];
+        let joinedGroups = [];
         let queuedWordIndices = new Set();
         let focusedWordIndex = null;
 
@@ -345,6 +429,14 @@
         let suppressNextClick = false;
         let pressStartX = 0;
         let pressStartY = 0;
+
+        function selectTextSize(btn) {
+            const scale = parseFloat(btn.dataset.scale) || 1;
+            currentFontScale = scale;
+            document.documentElement.style.setProperty('--font-scale', scale);
+            document.querySelectorAll('#size-options .size-btn').forEach(b => b.classList.remove('active-size'));
+            btn.classList.add('active-size');
+        }
 
         const TONE_MARKS = {
             'ā': 1, 'ē': 1, 'ī': 1, 'ō': 1, 'ū': 1, 'ǖ': 1,
@@ -525,6 +617,10 @@
             return chunks.findIndex(group => group.words.includes(wordIdx));
         }
 
+        function findJoinedGroupForWord(wordIdx) {
+            return joinedGroups.find(grp => grp.includes(wordIdx)) || null;
+        }
+
         function toggleCustomChunksMode() {
             if (isViewingFullSentence) {
                 toggleSentenceView();
@@ -538,7 +634,7 @@
                 customChunksBtn.textContent = "✓ Done Chunks";
                 chunkToolbar.classList.add('active');
                 studyTitle.textContent = "Custom Chunks Editor";
-                studyHint.textContent = "Select words to group → Confirm Chunk. Or pick a word to Move ↑/↓ Chunk or Ungroup.";
+                studyHint.textContent = "Select words → Confirm Chunk (line break) or Join Words (e.g. 我跟你说).";
             } else {
                 customChunksBtn.classList.remove('chunk-active');
                 customChunksBtn.textContent = "✂ Custom Chunks";
@@ -575,6 +671,57 @@
             renderStudyDisplay();
         }
 
+        function joinSelectedWords() {
+            if (queuedWordIndices.size < 2) return;
+
+            const selectedSorted = Array.from(queuedWordIndices).sort((a, b) => a - b);
+            const selectedSet = new Set(selectedSorted);
+
+            // Remove selected words from any older joined groups first
+            joinedGroups = joinedGroups
+                .map(grp => grp.filter(idx => !selectedSet.has(idx)))
+                .filter(grp => grp.length > 1);
+
+            // Ensure all joined words reside together in order inside the target chunk
+            const firstIdx = selectedSorted[0];
+            const targetChunkIdx = Math.max(0, findChunkIndexForWord(firstIdx));
+            const targetChunk = chunks[targetChunkIdx];
+
+            // Remove selected words from all chunks
+            chunks.forEach(group => {
+                group.words = group.words.filter(idx => !selectedSet.has(idx));
+            });
+
+            // Re-insert the joined words together in their natural sequence inside targetChunk
+            const insertPos = targetChunk.words.findIndex(idx => idx > firstIdx);
+            if (insertPos === -1) {
+                targetChunk.words.push(...selectedSorted);
+            } else {
+                targetChunk.words.splice(insertPos, 0, ...selectedSorted);
+            }
+
+            chunks = chunks.filter(group => group.words.length > 0);
+            joinedGroups.push(selectedSorted);
+
+            queuedWordIndices.clear();
+            focusedWordIndex = selectedSorted[selectedSorted.length - 1];
+            normalizeChunks();
+            renderStudyDisplay();
+        }
+
+        function unjoinSelectedWords() {
+            const targets = queuedWordIndices.size > 0
+                ? Array.from(queuedWordIndices)
+                : (focusedWordIndex !== null ? [focusedWordIndex] : []);
+
+            if (targets.length === 0) return;
+
+            const targetSet = new Set(targets);
+            joinedGroups = joinedGroups.filter(grp => !grp.some(idx => targetSet.has(idx)));
+            queuedWordIndices.clear();
+            renderStudyDisplay();
+        }
+
         function moveSelectedWord(direction) {
             const targetIdx = focusedWordIndex !== null
                 ? focusedWordIndex
@@ -586,11 +733,16 @@
             const currentChunkIdx = findChunkIndexForWord(targetIdx);
             if (currentChunkIdx < 0) return;
 
+            // If word belongs to a joined group, move the whole joined unit together
+            const joinedGrp = findJoinedGroupForWord(targetIdx);
+            const movingWords = joinedGrp ? [...joinedGrp] : [targetIdx];
+            const movingSet = new Set(movingWords);
+
             const currentGroup = chunks[currentChunkIdx];
             const nextChunkIdx = currentChunkIdx + direction;
 
             if (nextChunkIdx >= 0 && nextChunkIdx < chunks.length) {
-                currentGroup.words.splice(currentGroup.words.indexOf(targetIdx), 1);
+                currentGroup.words = currentGroup.words.filter(idx => !movingSet.has(idx));
                 const removedCurrent = currentGroup.words.length === 0;
                 if (removedCurrent) {
                     chunks.splice(currentChunkIdx, 1);
@@ -600,17 +752,17 @@
                     : (removedCurrent ? Math.min(chunks.length - 1, nextChunkIdx) : nextChunkIdx);
 
                 if (direction > 0) {
-                    chunks[adjustedNextIdx].words.unshift(targetIdx);
+                    chunks[adjustedNextIdx].words.unshift(...movingWords);
                 } else {
-                    chunks[adjustedNextIdx].words.push(targetIdx);
+                    chunks[adjustedNextIdx].words.push(...movingWords);
                 }
                 chunks[adjustedNextIdx].explicit = true;
-            } else if (currentGroup.words.length > 1) {
-                currentGroup.words.splice(currentGroup.words.indexOf(targetIdx), 1);
+            } else if (currentGroup.words.length > movingWords.length) {
+                currentGroup.words = currentGroup.words.filter(idx => !movingSet.has(idx));
                 if (direction < 0) {
-                    chunks.unshift({ words: [targetIdx], explicit: true });
+                    chunks.unshift({ words: movingWords, explicit: true });
                 } else {
-                    chunks.push({ words: [targetIdx], explicit: true });
+                    chunks.push({ words: movingWords, explicit: true });
                 }
             }
 
@@ -627,8 +779,9 @@
             if (targets.length === 0) return;
 
             const targetSet = new Set(targets);
-            const newChunks = [];
+            joinedGroups = joinedGroups.filter(grp => !grp.some(idx => targetSet.has(idx)));
 
+            const newChunks = [];
             chunks.forEach(group => {
                 const remaining = [];
                 group.words.forEach(idx => {
@@ -653,9 +806,93 @@
             chunks = wordItems.length > 0
                 ? [{ words: wordItems.map((_, idx) => idx), explicit: false }]
                 : [];
+            joinedGroups = [];
             queuedWordIndices.clear();
             focusedWordIndex = null;
             renderStudyDisplay();
+        }
+
+        function createWordTokenElement(wordIdx) {
+            const item = wordItems[wordIdx];
+            const token = document.createElement('span');
+            token.className = 'word-token';
+
+            if (isCustomChunkMode && queuedWordIndices.has(wordIdx)) {
+                token.classList.add('chunk-queued');
+            }
+
+            const hasValidNote = (item.displayNote !== "");
+            const maxStates = hasValidNote ? 4 : 3;
+
+            function applyTokenStateVisual() {
+                token.innerHTML = "";
+                token.classList.remove('state-chinese', 'state-english', 'state-pinyin', 'state-note', 'active-word');
+                if (token === activeWordToken) {
+                    token.classList.add('active-word');
+                }
+
+                if (item.state === 0) {
+                    token.classList.add('state-chinese');
+                    token.appendChild(renderColoredChinese(item.chinese, item.pinyin));
+                } else if (item.state === 1) {
+                    token.textContent = item.displayEnglish;
+                    token.classList.add('state-english');
+                } else if (item.state === 2) {
+                    token.textContent = item.displayPinyin;
+                    token.classList.add('state-pinyin');
+                } else if (item.state === 3) {
+                    token.textContent = item.displayNote;
+                    token.classList.add('state-note');
+                }
+            }
+
+            applyTokenStateVisual();
+
+            token.isExpanded = () => item.state !== 0;
+
+            token.resetToChinese = () => {
+                item.state = 0;
+                applyTokenStateVisual();
+            };
+
+            token.triggerCycle = () => {
+                item.state = (item.state + 1) % maxStates;
+                applyTokenStateVisual();
+            };
+
+            token.onclick = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+
+                if (suppressNextClick) {
+                    suppressNextClick = false;
+                    return;
+                }
+
+                if (isCustomChunkMode) {
+                    focusedWordIndex = wordIdx;
+                    if (queuedWordIndices.has(wordIdx)) {
+                        queuedWordIndices.delete(wordIdx);
+                    } else {
+                        queuedWordIndices.add(wordIdx);
+                    }
+                    renderStudyDisplay();
+                    return;
+                }
+
+                if (activeWordToken === token) {
+                    token.triggerCycle();
+                } else {
+                    if (activeWordToken) {
+                        activeWordToken.classList.remove('active-word');
+                    }
+                    activeWordToken = token;
+                    item.state = (item.state + 1) % maxStates;
+                    applyTokenStateVisual();
+                }
+            };
+
+            return token;
         }
 
         function renderStudyDisplay() {
@@ -666,95 +903,43 @@
             const focusedChunkIdx = focusedWordIndex !== null ? findChunkIndexForWord(focusedWordIndex) : -1;
 
             chunks.forEach((group, chunkIdx) => {
-                const isSeparatedChunk = group.explicit || group.words.length > 1;
+                const isSeparatedChunk = group.explicit;
                 const container = document.createElement(isSeparatedChunk ? 'div' : 'span');
                 if (isSeparatedChunk) {
                     container.className = 'chunk-block' + (isCustomChunkMode && chunkIdx === focusedChunkIdx ? ' chunk-editing' : '');
                 }
 
-                group.words.forEach(wordIdx => {
-                    const item = wordItems[wordIdx];
-                    const token = document.createElement('span');
-                    token.className = 'word-token';
+                let i = 0;
+                while (i < group.words.length) {
+                    const wordIdx = group.words[i];
+                    const joinedGrp = findJoinedGroupForWord(wordIdx);
 
-                    if (isCustomChunkMode && queuedWordIndices.has(wordIdx)) {
-                        token.classList.add('chunk-queued');
-                    }
-
-                    const hasValidNote = (item.displayNote !== "");
-                    const maxStates = hasValidNote ? 4 : 3;
-
-                    function applyTokenStateVisual() {
-                        token.innerHTML = "";
-                        token.classList.remove('state-chinese', 'state-english', 'state-pinyin', 'state-note', 'active-word');
-                        if (token === activeWordToken) {
-                            token.classList.add('active-word');
+                    if (joinedGrp && joinedGrp.length > 1) {
+                        // Collect consecutive words in this chunk that belong to the same joined unit
+                        const unitIndices = [];
+                        while (i < group.words.length && joinedGrp.includes(group.words[i])) {
+                            unitIndices.push(group.words[i]);
+                            i++;
                         }
 
-                        if (item.state === 0) {
-                            token.classList.add('state-chinese');
-                            token.appendChild(renderColoredChinese(item.chinese, item.pinyin));
-                        } else if (item.state === 1) {
-                            token.textContent = item.displayEnglish;
-                            token.classList.add('state-english');
-                        } else if (item.state === 2) {
-                            token.textContent = item.displayPinyin;
-                            token.classList.add('state-pinyin');
-                        } else if (item.state === 3) {
-                            token.textContent = item.displayNote;
-                            token.classList.add('state-note');
-                        }
-                    }
-
-                    applyTokenStateVisual();
-
-                    token.isExpanded = () => item.state !== 0;
-
-                    token.resetToChinese = () => {
-                        item.state = 0;
-                        applyTokenStateVisual();
-                    };
-
-                    token.triggerCycle = () => {
-                        item.state = (item.state + 1) % maxStates;
-                        applyTokenStateVisual();
-                    };
-
-                    token.onclick = (e) => {
-                        e.stopPropagation();
-                        e.preventDefault();
-
-                        if (suppressNextClick) {
-                            suppressNextClick = false;
-                            return;
-                        }
-
-                        if (isCustomChunkMode) {
-                            focusedWordIndex = wordIdx;
-                            if (queuedWordIndices.has(wordIdx)) {
-                                queuedWordIndices.delete(wordIdx);
-                            } else {
-                                queuedWordIndices.add(wordIdx);
-                            }
-                            renderStudyDisplay();
-                            return;
-                        }
-
-                        if (activeWordToken === token) {
-                            token.triggerCycle();
+                        if (unitIndices.length > 1) {
+                            const unitSpan = document.createElement('span');
+                            unitSpan.className = 'joined-unit';
+                            unitIndices.forEach(uIdx => {
+                                unitSpan.appendChild(createWordTokenElement(uIdx));
+                            });
+                            container.appendChild(unitSpan);
+                            container.appendChild(document.createTextNode(" "));
                         } else {
-                            if (activeWordToken) {
-                                activeWordToken.classList.remove('active-word');
-                            }
-                            activeWordToken = token;
-                            item.state = (item.state + 1) % maxStates;
-                            applyTokenStateVisual();
+                            container.appendChild(createWordTokenElement(unitIndices[0]));
+                            container.appendChild(document.createTextNode(" "));
                         }
-                    };
-
-                    container.appendChild(token);
-                    container.appendChild(document.createTextNode(" "));
-                });
+                    } else {
+                        container.appendChild(createWordTokenElement(wordIdx));
+                        container.appendChild(document.createTextNode(" "));
+                        i++;
+                    }
+                }
 
                 displayBox.appendChild(container);
             });
@@ -973,6 +1158,7 @@
             chunks = wordItems.length > 0
                 ? [{ words: wordItems.map((_, idx) => idx), explicit: false }]
                 : [];
+            joinedGroups = [];
 
             inputPage.classList.remove('active');
             studyPage.classList.add('active');
