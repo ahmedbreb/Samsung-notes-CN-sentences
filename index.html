@@ -308,6 +308,22 @@
             touch-action: pan-y manipulation;
         }
 
+        /* Non-interactive punctuation tokens in study mode */
+        .word-token.punct-token {
+            cursor: default;
+            border-bottom-color: transparent;
+            padding: 2px 2px;
+            margin: 4px 1px;
+        }
+        .word-token.punct-token:hover {
+            background-color: transparent;
+        }
+        .word-token.punct-token.chunk-edit-punct {
+            cursor: pointer;
+            border-bottom-color: #444;
+            padding: 2px 6px;
+        }
+
         .word-token.chunk-queued {
             outline-color: #00ff75;
             background-color: rgba(0, 255, 117, 0.14);
@@ -428,6 +444,13 @@
         let suppressNextClick = false;
         let pressStartX = 0;
         let pressStartY = 0;
+
+        // Returns true if text contains only punctuation/symbols/whitespace (no CJK characters, letters, or numbers)
+        function isPunctuationOnly(text) {
+            const trimmed = (text || '').trim();
+            if (!trimmed) return true;
+            return !/[\u4e00-\u9fff\u3400-\u4dbf\uf900-\ufaffa-zA-Z0-9]/.test(trimmed);
+        }
 
         function persistAppState() {
             try {
@@ -639,15 +662,19 @@
         }
 
         function buildWordItemsFromSegments(dataSegments) {
-            return dataSegments.map((data, idx) => ({
-                id: idx,
-                chinese: data.chinese,
-                pinyin: data.pinyin,
-                displayPinyin: (data.pinyin === "—" ? "—" : data.pinyin).replace(/^["“'‘]|["”'’]$/g, ''),
-                displayEnglish: (data.english === "—" ? "Not directly translated" : data.english).replace(/^["“'‘]|["”'’]$/g, ''),
-                displayNote: data.note === "—" ? "" : data.note,
-                state: 0
-            }));
+            return dataSegments.map((data, idx) => {
+                const isPunct = isPunctuationOnly(data.chinese);
+                return {
+                    id: idx,
+                    chinese: data.chinese,
+                    pinyin: data.pinyin,
+                    isPunct: isPunct,
+                    displayPinyin: (data.pinyin === "—" ? "—" : data.pinyin).replace(/^["“'‘]|["”'’]$/g, ''),
+                    displayEnglish: (data.english === "—" ? "" : data.english).replace(/^["“'‘]|["”'’]$/g, ''),
+                    displayNote: data.note === "—" ? "" : data.note,
+                    state: 0
+                };
+            });
         }
 
         function normalizeChunks() {
@@ -896,6 +923,13 @@
             const token = document.createElement('span');
             token.className = 'word-token';
 
+            if (item.isPunct) {
+                token.classList.add('punct-token');
+                if (isCustomChunkMode) {
+                    token.classList.add('chunk-edit-punct');
+                }
+            }
+
             if (isCustomChunkMode && queuedWordIndices.has(wordIdx)) {
                 token.classList.add('chunk-queued');
             }
@@ -906,6 +940,13 @@
             function applyTokenStateVisual() {
                 token.innerHTML = "";
                 token.classList.remove('state-chinese', 'state-english', 'state-pinyin', 'state-note', 'active-word');
+
+                if (item.isPunct) {
+                    token.classList.add('state-chinese');
+                    token.appendChild(renderColoredChinese(item.chinese, item.pinyin));
+                    return;
+                }
+
                 if (token === activeWordToken) {
                     token.classList.add('active-word');
                 }
@@ -914,7 +955,7 @@
                     token.classList.add('state-chinese');
                     token.appendChild(renderColoredChinese(item.chinese, item.pinyin));
                 } else if (item.state === 1) {
-                    token.textContent = item.displayEnglish;
+                    token.textContent = item.displayEnglish || "—";
                     token.classList.add('state-english');
                 } else if (item.state === 2) {
                     token.textContent = item.displayPinyin;
@@ -927,7 +968,7 @@
 
             applyTokenStateVisual();
 
-            token.isExpanded = () => item.state !== 0;
+            token.isExpanded = () => !item.isPunct && item.state !== 0;
 
             token.resetToChinese = () => {
                 item.state = 0;
@@ -935,6 +976,7 @@
             };
 
             token.triggerCycle = () => {
+                if (item.isPunct) return;
                 item.state = (item.state + 1) % maxStates;
                 applyTokenStateVisual();
             };
@@ -956,6 +998,11 @@
                         queuedWordIndices.add(wordIdx);
                     }
                     renderStudyDisplay();
+                    return;
+                }
+
+                // Ignore accidental or intentional taps on punctuation/symbols in study mode
+                if (item.isPunct) {
                     return;
                 }
 
@@ -1092,7 +1139,7 @@
 
         window.addEventListener('resize', () => {
             if (studyPage.classList.contains('active') && !isViewingFullSentence) {
-                const anyExpanded = wordItems.some(item => item.state !== 0);
+                const anyExpanded = wordItems.some(item => !item.isPunct && item.state !== 0);
                 if (!anyExpanded && !isCustomChunkMode) {
                     lockDisplayBoxSize();
                 }
